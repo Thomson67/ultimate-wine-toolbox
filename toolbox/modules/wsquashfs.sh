@@ -50,7 +50,7 @@ wsq_select_source_game() {
         items+=("$idx" "$base")
         rows+="$path"$'\n'
         idx=$((idx+1))
-    done < <(find "$WSQ_WINDOWS_DIR" -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | sort -f)
+    done < <(find -H "$WSQ_WINDOWS_DIR" -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | sort -f)
 
     if [ "${#items[@]}" -eq 0 ]; then
         msgbox "$(i18n wsq_create_title)" "$(i18n wsq_no_source_games "$WSQ_WINDOWS_DIR")"
@@ -1964,7 +1964,7 @@ wsq_integrity_check() {
         items+=("$idx" "$(basename "$path")" off)
         rows+="$path"$'\n'
         idx=$((idx+1))
-    done < <(find "$WSQ_WINDOWS_DIR" -mindepth 1 -maxdepth 1 -type f -iname '*.wsquashfs' -print 2>/dev/null | sort -f)
+    done < <(find -H "$WSQ_WINDOWS_DIR" -mindepth 1 -maxdepth 1 -type f -iname '*.wsquashfs' -print 2>/dev/null | sort -f)
     [ "${#items[@]}" -gt 0 ] || {
         msgbox "$(i18n wsq_integrity_title)" "$(i18n squash_no_wsquashfs)"
         return

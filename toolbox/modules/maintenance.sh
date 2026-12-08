@@ -599,12 +599,12 @@ maintenance_verify_dxvk() {
 
 maintenance_list_wine_dirs() {
     [ -d "$WINDOWS_ROMS_DIR" ] || return 0
-    find "$WINDOWS_ROMS_DIR" -mindepth 1 -maxdepth 1 -type d -iname '*.wine' -print 2>/dev/null | sort -f
+    find -H "$WINDOWS_ROMS_DIR" -mindepth 1 -maxdepth 1 -type d -iname '*.wine' -print 2>/dev/null | sort -f
 }
 
 maintenance_list_wsquashfs() {
     [ -d "$WINDOWS_ROMS_DIR" ] || return 0
-    find "$WINDOWS_ROMS_DIR" -mindepth 1 -maxdepth 1 -type f -iname '*.wsquashfs' -print 2>/dev/null | sort -f
+    find -H "$WINDOWS_ROMS_DIR" -mindepth 1 -maxdepth 1 -type f -iname '*.wsquashfs' -print 2>/dev/null | sort -f
 }
 
 maintenance_next_wsquashfs_name() {
@@ -1035,7 +1035,7 @@ maintenance_squash_menu() {
 maintenance_list_windows_games() {
     [ -d "$WINDOWS_ROMS_DIR" ] || return 0
 
-    find "$WINDOWS_ROMS_DIR" -mindepth 1 -maxdepth 1 \
+    find -H "$WINDOWS_ROMS_DIR" -mindepth 1 -maxdepth 1 \
         \( \
             \( -type d \( -iname '*.wine' -o -iname '*.pc' \) \) -o \
             \( -type f \( -iname '*.wsquashfs' -o -iname '*.wtgz' \) \) \

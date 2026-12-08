@@ -114,6 +114,25 @@ class Pad2KeyTests(unittest.TestCase):
             self.assertEqual(store.cfg.read_text(), '')
             self.assertEqual(store.read(store.state), {})
 
+    def test_windows_root_symlink_keeps_game_path_for_pad2key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            userdata, home, rom, keys, original, _, store = self.setup_game(folder)
+            disk = Path(folder)/'second disk'
+            rom.parent.rename(disk)
+            rom.parent.symlink_to(disk)
+            (disk/'ignored.wsquashfs').symlink_to(rom)
+            result = subprocess.check_output(
+                ['bash', '-c', 'source "$1"; WINDOWS_ROMS="$2"; mangohud_list_games',
+                 'bash', str(ROOT/'toolbox/modules/graphics.sh'), str(rom.parent)],
+                text=True)
+            self.assertEqual(result.splitlines(), [str(rom)])
+            profile = convert(keys, home, userdata=userdata)
+            store.assign(str(rom), str(profile))
+            self.assertEqual(store.cfg.read_text(), f'{rom}\t{profile}\n')
+            self.assertNotEqual(keys.read_bytes(), original)
+            store.assign(str(rom), '')
+            self.assertEqual(keys.read_bytes(), original)
+
     def test_external_pad2key_edits_are_not_overwritten(self):
         with tempfile.TemporaryDirectory() as folder:
             _, _, rom, keys, _, profile, store = self.setup_game(folder)

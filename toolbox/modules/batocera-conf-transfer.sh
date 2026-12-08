@@ -119,7 +119,7 @@ batocera_conf_import_windows() {
                 rows+="$path"$'\n'
                 idx=$((idx+1))
                 count=$((count+1))
-            done < <(find "$BATOCERA_WINDOWS_EXPORT_DIR" -mindepth 1 -maxdepth 1 \
+            done < <(find -H "$BATOCERA_WINDOWS_EXPORT_DIR" -mindepth 1 -maxdepth 1 \
                 -type f -name 'windows-config-*.conf' -print 2>/dev/null | sort -r)
 
             [ "$count" -gt 0 ] || {

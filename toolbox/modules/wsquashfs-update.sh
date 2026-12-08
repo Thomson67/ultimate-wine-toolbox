@@ -99,7 +99,7 @@ wsq_find_unfinished_preparations() {
         if [ -e "$artifact" ] || [ -L "$artifact" ]; then
             printf '%s\n' "$artifact"
         fi
-    done < <(find "$WSQ_WINDOWS_DIR" -mindepth 1 -maxdepth 1 -type d -name '*.wine' -print0 2>/dev/null)
+    done < <(find -H "$WSQ_WINDOWS_DIR" -mindepth 1 -maxdepth 1 -type d -name '*.wine' -print0 2>/dev/null)
 }
 
 wsq_pending_guard() {
