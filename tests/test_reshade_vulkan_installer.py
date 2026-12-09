@@ -53,6 +53,10 @@ class VulkanInstallerTests(unittest.TestCase):
                     # prefix-preparation diagnostic after the scoped installer.
                     if key == 'wsq_prepare_failed':
                         self.assertIn(key, current)
+                    elif key == 'winetricks_tools_invalid':
+                        self.assertEqual(value.replace('autorun.cmd, ', ''), current.get(key))
+                    elif key == 'wsq_update_no_base':
+                        self.assertEqual(value.replace('autorun.cmd', 'drive_c'), current.get(key))
                     elif key == 'resh_backend_fetch':
                         # The historical installer retains its pinned 1.3.5
                         # backend; current installations now prepare 1.4.1.
