@@ -653,7 +653,7 @@ declare -gA I18N=(
   [winetricks_tools_intro]="Choose a .wine, .pc or .wsquashfs game to install components or manage Wine Mono and .NET.\n\n.wine: changes in the game prefix.\n.pc: changes in the runner’s persistent bottle.\n.wsquashfs: choose the bottle or include components in the archive through extraction/recompression.\n\nDeleting a bottle removes its components. For .pc games, launch the game once with the selected runner first. Close the game before installing anything."
   [winetricks_tools_prefix]="Path to the .wine, .pc or .wsquashfs game:"
   [winetricks_tools_archive]="Browse .wsquashfs archives"
-  [winetricks_tools_invalid]="Choose a .wine, .pc or .wsquashfs game. A .wine prefix must contain autorun.cmd, system.reg and drive_c/windows. Game symlinks are not accepted."
+  [winetricks_tools_invalid]="Choose a .wine, .pc or .wsquashfs game. A .wine prefix must contain system.reg and drive_c/windows. Game symlinks are not accepted."
   [winetricks_tools_selected]="Game or working copy: %s\n\nRunner: %s\n\nThe runner configured for this game is suggested. If you change it, it will be applied during the next confirmed installation. In archive mode, use “Recompress and replace the original archive” afterwards to finish."
   [winetricks_tools_confirm]="Install: %s\n\nGame:\n%s\n\nRunner: %s\n\n.wine: install in the game prefix.\n.pc / .wsquashfs: install in the runner’s persistent bottle without changing the archive.\n\nInternet access may be required. Close the game before continuing. Install these components?"
   [winetricks_tools_failed]="Winetricks did not complete successfully. Some components may already have been installed in the prefix.\n\nLog: %s\n\nDetails:\n%s"
@@ -845,7 +845,7 @@ declare -gA I18N=(
 
   [wsq_update_done_new]="Update completed, new WSquashFS created:\\n%s\\n\\nWorking prefix:\\n%s"
   [wsq_update_reuse_label]="reuse this prefix without extraction"
-  [wsq_update_no_base]="No WSquashFS or .wine prefix containing system.reg and autorun.cmd is available."
+  [wsq_update_no_base]="No WSquashFS or .wine prefix containing system.reg and drive_c is available."
   [wsq_update_reuse_confirm]="Reuse this Wine prefix without deleting or extracting it again:\\n%s\\n\\nUpdated game directory:\\n%s\\n\\nFinal WSquashFS:\\n%s\\n\\nThe prefix will be modified in place. The old game directory stays in .bak until validation. The updated game directory is moved into the prefix. Continue?"
   [wsq_update_new_archive]="Create this WSquashFS after compression and validation:\\n%s\\n\\nIt does not exist yet. A file created there in the meantime will not be overwritten. Continue?"
 

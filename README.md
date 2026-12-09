@@ -6,7 +6,13 @@
 
 Created by **Thomsonito**.
 
-**Stable version: [v0.11.8](https://github.com/Thomson67/ultimate-wine-toolbox/releases/tag/v0.11.8).**
+**Stable version: [v0.11.9](https://github.com/Thomson67/ultimate-wine-toolbox/releases/tag/v0.11.9).**
+
+## New in v0.11.9
+
+Wine prefixes without `autorun.cmd` now appear in Winetricks and WSquashFS updates. Without a `DIR` directive, updates use the existing `drive_c/game` directory. ReShade can also list executables for manual selection.
+
+[v0.11.9 release notes](release-notes/v0.11.9.md)
 
 ## New in v0.11.8
 
@@ -278,7 +284,7 @@ Compression, integrity checks and pending-operation resume are part of the workf
 
 ## Update a WSquashFS
 
-In WSquashFS Management, Update follows Create. Select a Wine-prefix archive, or an existing `.wine` containing `system.reg` and `autorun.cmd`, then a directory containing the updated game files directly. A `.wine` is reused in place; an archive is extracted into a separate test prefix. The source directory is moved into the existing game directory identified from `autorun.cmd` (often `drive_c/game`) of the working prefix. `.pc` archives without a Wine prefix are not supported.
+In WSquashFS Management, Update follows Create. Select a Wine-prefix archive, or an existing `.wine` containing `system.reg` and `drive_c`, then a directory containing the updated game files directly. A `.wine` is reused in place; an archive is extracted into a separate test prefix. The source directory is moved into the existing game directory identified from `autorun.cmd` (often `drive_c/game`) of the working prefix. `.pc` archives without a Wine prefix are not supported.
 
 The first test keeps the archive's existing launch command; executable selection is no longer a mandatory step before this test. Check launch, controller input, loading progress and saving again. On return, **Review / change the game executable** lets you correct it and retest. The original runner and game options are copied. Existing links and SAVEDIR/SAVEFILES rules use permanent destinations, with a separate safety copy created before the first test. On return, keep these locations or inspect their files. For an archive without save configuration, select a location through detection or the graphical browser.
 

@@ -29,7 +29,6 @@ class ArchiveEditTests(unittest.TestCase):
             prefix = Path(args[args.index('-d') + 1])
             (prefix / 'drive_c/windows').mkdir(parents=True, exist_ok=True)
             (prefix / 'drive_c/game').mkdir(exist_ok=True)
-            (prefix / 'autorun.cmd').write_text('DIR=drive_c/game\n')
             (prefix / 'system.reg').write_text('original registry')
         else:
             Path(args[2]).write_bytes(b'new checked archive')

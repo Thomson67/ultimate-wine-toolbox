@@ -656,7 +656,7 @@ declare -gA I18N=(
   [winetricks_tools_intro]="Choisissez un jeu .wine, .pc ou .wsquashfs pour installer des composants ou gérer Wine Mono et .NET.\n\n.wine : modifications dans le préfixe du jeu.\n.pc : modifications dans la bouteille persistante du runner.\n.wsquashfs : choix entre la bouteille et l’intégration dans l’archive par extraction/recompression.\n\nSupprimer une bouteille supprime ses composants. Pour un .pc, lancez d’abord le jeu une fois avec le runner choisi. Fermez le jeu avant toute installation."
   [winetricks_tools_prefix]="Chemin du jeu .wine, .pc ou .wsquashfs :"
   [winetricks_tools_archive]="Parcourir les archives .wsquashfs"
-  [winetricks_tools_invalid]="Choisissez un jeu .wine, .pc ou .wsquashfs. Un .wine doit contenir autorun.cmd, system.reg et drive_c/windows. Les liens vers un jeu ne sont pas acceptés."
+  [winetricks_tools_invalid]="Choisissez un jeu .wine, .pc ou .wsquashfs. Un .wine doit contenir system.reg et drive_c/windows. Les liens vers un jeu ne sont pas acceptés."
   [winetricks_tools_selected]="Jeu ou copie de travail : %s\n\nRunner : %s\n\nLe runner configuré pour ce jeu est proposé. Si vous le changez, il sera appliqué lors de la prochaine installation confirmée. En mode archive, utilisez ensuite « Recompresser et remplacer l’archive d’origine » pour terminer."
   [winetricks_tools_confirm]="Installer : %s\n\nJeu :\n%s\n\nRunner : %s\n\n.wine : installation dans le préfixe du jeu.\n.pc / .wsquashfs : installation dans la bouteille persistante du runner, sans modifier l’archive.\n\nUne connexion Internet peut être nécessaire. Fermez le jeu avant de continuer. Installer ces composants ?"
   [winetricks_tools_failed]="Winetricks n’a pas terminé correctement. Certains composants peuvent déjà avoir été installés dans le préfixe.\n\nJournal : %s\n\nDétails :\n%s"
@@ -845,7 +845,7 @@ declare -gA I18N=(
 
   [wsq_update_done_new]="Mise à jour terminée, nouveau WSquashFS créé :\\n%s\\n\\nPréfixe de travail :\\n%s"
   [wsq_update_reuse_label]="réutiliser ce préfixe, sans extraction"
-  [wsq_update_no_base]="Aucun WSquashFS ni préfixe .wine avec system.reg et autorun.cmd disponible."
+  [wsq_update_no_base]="Aucun WSquashFS ni préfixe .wine avec system.reg et drive_c disponible."
   [wsq_update_reuse_confirm]="Réutiliser ce préfixe Wine sans le supprimer ni le réextraire :\\n%s\\n\\nNouvelle version à intégrer :\\n%s\\n\\nWSquashFS final :\\n%s\\n\\nLe préfixe sera modifié sur place. L’ancien dossier du jeu sera conservé en .bak jusqu’à validation. Le dossier de la nouvelle version sera déplacé dans le préfixe. Continuer ?"
   [wsq_update_new_archive]="Créer le WSquashFS suivant après compression et vérification :\\n%s\\n\\nIl n’existe pas encore. Aucun fichier apparu entre-temps ne sera écrasé. Continuer ?"
 

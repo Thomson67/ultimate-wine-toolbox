@@ -6,7 +6,13 @@
 
 Créée par **Thomsonito**.
 
-**Version stable : [v0.11.8](https://github.com/Thomson67/ultimate-wine-toolbox/releases/tag/v0.11.8).**
+**Version stable : [v0.11.9](https://github.com/Thomson67/ultimate-wine-toolbox/releases/tag/v0.11.9).**
+
+## Nouveautés de la v0.11.9
+
+Les préfixes `.wine` sans `autorun.cmd` sont désormais proposés dans Winetricks et pour la mise à jour WSquashFS. Sans directive `DIR`, la mise à jour utilise le dossier existant `drive_c/game`. ReShade peut aussi lister les exécutables pour la sélection manuelle.
+
+[Notes de version v0.11.9](release-notes/v0.11.9.md)
 
 ## Nouveautés de la v0.11.8
 
@@ -281,7 +287,7 @@ La compression, les contrôles d’intégrité et la reprise des opérations en 
 
 ## Mettre à jour un WSquashFS
 
-Dans Gestion des WSquashFS, l’option suit immédiatement la création. Sélectionnez une archive contenant un préfixe Wine, ou un `.wine` existant avec `system.reg` et `autorun.cmd`, puis un dossier contenant directement les fichiers de la nouvelle version du jeu. Un `.wine` est réutilisé sur place ; une archive est extraite dans un préfixe de test distinct. Le dossier source est déplacé dans le dossier du jeu identifié par `autorun.cmd` (souvent `drive_c/game`) du préfixe de travail. Les archives de type `.pc` sans préfixe Wine ne sont pas prises en charge.
+Dans Gestion des WSquashFS, l’option suit immédiatement la création. Sélectionnez une archive contenant un préfixe Wine, ou un `.wine` existant avec `system.reg` et `drive_c`, puis un dossier contenant directement les fichiers de la nouvelle version du jeu. Un `.wine` est réutilisé sur place ; une archive est extraite dans un préfixe de test distinct. Le dossier source est déplacé dans le dossier du jeu identifié par `autorun.cmd` (souvent `drive_c/game`) du préfixe de travail. Les archives de type `.pc` sans préfixe Wine ne sont pas prises en charge.
 
 Le premier test conserve le lancement défini dans l’archive ; il n’y a plus de sélection systématique de l’exécutable avant ce test. Vérifiez le lancement, la manette, le chargement de votre progression et une nouvelle sauvegarde. Au retour, **Vérifier / modifier le choix de l’exécutable du jeu** permet de le corriger et de retester. Le runner et les options du jeu sont repris. Les liens existants et les règles SAVEDIR/SAVEFILES utilisent les destinations permanentes, avec une copie de sécurité séparée créée avant le premier essai. Au retour, conservez ces emplacements ou inspectez leurs fichiers. Pour une archive sans configuration de sauvegarde, choisissez un emplacement avec la détection ou l’explorateur.
 

@@ -44,7 +44,6 @@ def update_listing(directory, kind, preferred='', exclude=''):
     if kind == 'bases':
         candidates += [entry for entry in folders if entry.name.casefold().endswith('.wine')
                        and (Path(entry.path) / 'system.reg').is_file()
-                       and (Path(entry.path) / 'autorun.cmd').is_file()
                        and (Path(entry.path) / 'drive_c').is_dir()]
     candidates = [entry for entry in candidates if entry.path != exclude]
     reference_names = {game_name(preferred)} if kind == 'sources' else names
@@ -460,8 +459,8 @@ def prepare(prefix, source, archive, save_root, manifest, reuse_prefix=False,
         raise ValueError('working prefix must be a real directory')
     root = prefix.resolve()
     if reuse_prefix and (prefix.suffix.casefold() != '.wine' or not (root / 'system.reg').is_file()
-                         or not (root / 'autorun.cmd').is_file()):
-        raise ValueError('reusing a prefix requires a .wine directory with system.reg and autorun.cmd')
+                         or not (root / 'drive_c').is_dir() or (root / 'drive_c').is_symlink()):
+        raise ValueError('reusing a prefix requires a .wine directory with system.reg and drive_c')
     # A physical root profile may have save links of its own. Normalizing it
     # could move those links or discard them when steamuser already exists.
     root_profile = Path('drive_c/users/root')
@@ -759,6 +758,8 @@ def prepare_live_save_rules(manifest):
 def suspend_live_save_rules(manifest, data):
     root = Path(data['prefix'])
     directives(root)  # Reject an autorun.cmd symlink before reading it.
+    if not (root / 'autorun.cmd').exists():
+        return
     text = (root / 'autorun.cmd').read_bytes().decode('utf-8', errors='surrogateescape')
     rules = []
     lines = []

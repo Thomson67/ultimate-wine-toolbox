@@ -10,7 +10,6 @@ def valid_prefix(path):
             and not path.name.startswith('.')
             and not any(c in str(path) for c in '\n\r\t')
             and (path / 'system.reg').is_file()
-            and (path / 'autorun.cmd').is_file()
             and not (path / 'drive_c').is_symlink()
             and not (path / 'drive_c/windows').is_symlink()
             and (path / 'drive_c/windows').is_dir())

@@ -167,7 +167,8 @@ def executable_list(rom):
         if any(c in p for c in '\t\n\r'):
             continue
         out.append(p)
-    primary = launch_path(autorun_source(rom))
+    primary = (launch_path(autorun_source(rom)) if rom.suffix.casefold() == '.wsquashfs'
+               or (rom / 'autorun.cmd').exists() else '')
     return sorted(set(out), key=lambda p: (p != primary, p.casefold()))
 
 

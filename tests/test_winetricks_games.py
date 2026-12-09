@@ -34,6 +34,12 @@ class StandaloneWinetricksTests(unittest.TestCase):
         windows.symlink_to(self.root)
         self.assertFalse(games.valid_prefix(self.prefix))
 
+    def test_prefix_without_autorun_is_selectable(self):
+        (self.prefix / 'autorun.cmd').unlink()
+        game = self.prefix.rename(self.root / 'Max Payne[L].wine')
+        self.assertEqual(games.prefixes(self.root), [game])
+        self.assertTrue(games.valid_game(game))
+
     def test_runner_uses_game_then_system_configuration_without_writing_it(self):
         conf = self.root / 'batocera.conf'
         self.assertEqual(games.configured_runner(self.prefix, conf), '__SYSTEM__')
