@@ -154,6 +154,22 @@
       "source_sha256": "b0e4a71cd8a6110a222934d5512725110c0e3b780f5f293d127a6d1eb9c8ba6d",
       "launch_mode": "classic-wine",
       "umu": false
+    },
+    {
+      "id": "wine-proton-v44",
+      "name": "wine-proton-v44",
+      "file": "wine-proton-v44.tar.xz",
+      "family": "wine-proton",
+      "size_bytes": 125939268,
+      "release_tag": "starter-pack-2026.10",
+      "download_url": "https://github.com/Thomson67/batocera-wine-runners/releases/download/starter-pack-2026.10/wine-proton-v44.tar.xz",
+      "sha256": "2aefd72346f903371f5cd1577f5b93fb27c0795f5699a295db01f9ee0737f830",
+      "source_url": "https://github.com/Kron4ek/Wine-Builds/releases/download/proton-11.0-1/wine-proton-11.0-1-amd64.tar.xz",
+      "source_sha256": "270dcbc3fdea9a19f1b60caed99fd8040639fb4626c69d424d0efdb12eb67b9f",
+      "launch_mode": "classic-wine",
+      "umu": false,
+      "patch_url": "https://raw.githubusercontent.com/batocera-linux/batocera.linux/a3638a92778e8c4a7d2e69fc329ca77e6c901e90/package/batocera/wine/wine-proton/001-fix-non-steam-controller-input.patch",
+      "patch_sha256": "58328504b791b7638977b068f5c62a5c827695065255b513820317a9be54827b"
     }
   ]
 }

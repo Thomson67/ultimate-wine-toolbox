@@ -16,12 +16,17 @@
     "TKG-v41",
     "GE-Proton10-10",
     "proton-EM-10.0-37-HDR",
-    "GE-Proton10-25"
+    "GE-Proton10-25",
+    "wine-proton-v44"
   ],
   "umu_runner_ids": [
     "GE-Proton9-27-UMU",
     "GE-Proton10-25-UMU",
     "GE-Proton11-7-UMU",
+    "GE-Proton11-16-UMU",
     "dwproton-11.0-14-UMU"
-  ]
+  ],
+  "umu_runner_labels": {
+    "GE-Proton11-16-UMU": "GE-Proton-11-16-UMU"
+  }
 }

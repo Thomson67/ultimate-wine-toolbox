@@ -23,10 +23,11 @@ for rid in starter["classic_runner_ids"]:
     print("CLASSIC\t%s\t%s\t%s\t%s\t%s\t%s\t%s" % (
         rid, canonical(r["name"]), state, r["file"], r["size_bytes"], r["download_url"], r["sha256"]
     ))
+umu_labels = starter.get("umu_runner_labels", {})
 for rid in starter.get("umu_runner_ids", []):
     target=os.path.join(install_path, canonical(rid))
     state="installed" if os.path.isdir(target) else "missing"
-    print("UMU\t%s\t%s" % (rid, state))
+    print("UMU\t%s\t%s\t%s" % (rid, umu_labels.get(rid, rid), state))
 PY
 }
 
@@ -47,7 +48,7 @@ for raw in sys.stdin:
             download+=int(p[5])
     elif p[0]=="UMU":
         umu+=1
-        if p[2]=="installed": ui+=1
+        if p[3]=="installed": ui+=1
         else: um+=1
 print("\t".join(map(str,[version,path,classic,ci,cm,umu,ui,um,download])))
 '
@@ -217,7 +218,7 @@ install_starter_pack() {
                 [ "$state" = "missing" ] && selected+="CLASSIC:$id"$'\n'
                 ;;
             UMU)
-                [ "$name" = "missing" ] && selected+="UMU:$id"$'\n'
+                [ "$state" = "missing" ] && selected+="UMU:$id"$'\n'
                 ;;
         esac
     done <<< "$(starter_status_tsv)"
@@ -239,9 +240,9 @@ install_selected_starter_runners() {
                 items+=("CLASSIC:$id" "$label" "off")
                 ;;
             UMU)
-                [ "$name" = "missing" ] || continue
+                [ "$state" = "missing" ] || continue
                 missing=$((missing+1))
-                label="$(i18n starter_umu_item "$id")"
+                label="$(i18n starter_umu_item "$name")"
                 items+=("UMU:$id" "$label" "off")
                 ;;
         esac
@@ -276,8 +277,6 @@ starter_view_runners() {
             META) printf '%s\n\n' "$(i18n starter_list_header "$id" "$name")" ;;
             CLASSIC|UMU)
                 if [ "$kind" = UMU ]; then
-                    state="$name"
-                    name="$id"
                     label=UMU
                 else
                     label="$(i18n starter_list_classic)"

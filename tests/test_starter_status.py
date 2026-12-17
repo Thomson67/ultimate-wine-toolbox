@@ -9,6 +9,44 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class StarterStatusTests(unittest.TestCase):
+    def test_umu_display_name_keeps_native_install_id_and_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            starter = base / 'starter.json'
+            starter.write_text(json.dumps({
+                'version': 'test', 'classic_runner_ids': [],
+                'umu_runner_ids': ['GE-Proton11-16-UMU'],
+                'umu_runner_labels': {'GE-Proton11-16-UMU': 'GE-Proton-11-16-UMU'},
+            }))
+            catalog = base / 'runners.json'
+            catalog.write_text(json.dumps({'install_path': tmp, 'runners': []}))
+            script = r'''
+source toolbox/modules/starter-pack.sh
+STARTER_DATA="$TEST_ROOT/starter.json"
+RUNNERS_DATA="$TEST_ROOT/runners.json"
+free_bytes_userdata() { echo 99999999999; }
+human_bytes() { echo "$1"; }
+yesno() { return 0; }
+i18n() { echo "$*"; }
+checklist_select() {
+    printf '%s\n' "$@" > "$TEST_ROOT/menu"
+    echo "$3"
+}
+install_starter_tokens() { printf '%s\n' "${1%$'\n'}"; }
+install_selected_starter_runners
+install_starter_pack
+mkdir "$TEST_ROOT/GE-Proton11-16-UMU"
+starter_summary_values
+'''
+            result = subprocess.run(['bash', '-c', script], cwd=ROOT, check=True,
+                                    env=dict(os.environ, WT_ROOT=str(ROOT / 'toolbox'), TEST_ROOT=tmp),
+                                    capture_output=True, text=True)
+            self.assertIn('starter_umu_item GE-Proton-11-16-UMU', (base / 'menu').read_text())
+            selected, full, summary = result.stdout.splitlines()
+            self.assertEqual(selected, 'UMU:GE-Proton11-16-UMU')
+            self.assertEqual(full, selected)
+            self.assertEqual(summary.split('\t')[5:8], ['1', '1', '0'])
+
     def test_list_includes_installed_and_missing_runners_without_modifying_them(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

@@ -6,7 +6,13 @@
 
 Créée par **Thomsonito**.
 
-**Version stable : [v0.11.9](https://github.com/Thomson67/ultimate-wine-toolbox/releases/tag/v0.11.9).**
+**Version stable : [v0.11.10](https://github.com/Thomson67/ultimate-wine-toolbox/releases/tag/v0.11.10).**
+
+## Nouveautés de la v0.11.10
+
+Le **Wine Runner Starter Pack** propose **wine-proton-v44** (Wine-Proton 11.0-1 avec le correctif manettes de Batocera 44) et **GE-Proton-11-16-UMU**. Utilisez **Choisir les runners à installer** pour les ajouter individuellement. UMU utilise le nom de dossier `GE-Proton11-16-UMU`.
+
+[Notes de version v0.11.10](release-notes/v0.11.10.md)
 
 ## Nouveautés de la v0.11.9
 
