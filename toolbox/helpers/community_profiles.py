@@ -247,32 +247,16 @@ def game_key(value):
 
 def local_windows_games():
     """Include directory games omitted from some ES API game listings."""
-    result = {}
-    for folder, dirs, files in os.walk(WINDOWS_ROMS, followlinks=False):
-        retained = []
-        for name in dirs:
-            path = Path(folder) / name
-            if name.startswith('.') or path.is_symlink():
-                continue
-            if path.suffix.casefold() in ('.wine', '.pc'):
-                if not any(ord(char) < 32 or ord(char) == 127 for char in str(path)):
-                    result[str(path)] = game_title(name)
-            else:
-                retained.append(name)
-        dirs[:] = retained  # Never descend into prefixes or game contents.
-        for name in files:
-            path = Path(folder) / name
-            if (not name.startswith('.') and path.suffix.casefold() == '.wsquashfs'
-                    and not path.is_symlink() and path.is_file()
-                    and not any(ord(char) < 32 or ord(char) == 127 for char in str(path))):
-                result[str(path)] = game_title(name)
-    return result
+    from windows_games import game_paths
+    return {str(path): game_title(path.name) for path in game_paths(WINDOWS_ROMS)
+            if path.suffix.casefold() in ('.wine', '.pc', '.wsquashfs')}
 
 
 def es_games():
     # Keep ES display names; supplement them with native Windows game paths.
     # Directory games must remain assignable even if ES omits them or is idle.
     result = local_windows_games()
+    have_root = WINDOWS_ROMS.is_dir()
     try:
         with urllib.request.urlopen('http://127.0.0.1:1234/systems/windows/games', timeout=3) as response:
             if response.status != 200:
@@ -290,6 +274,9 @@ def es_games():
             if (not isinstance(path, str) or any(ord(char) < 32 or ord(char) == 127 for char in path)
                     or '..' in Path(path).parts or not Path(path).is_relative_to(WINDOWS_ROMS)
                     or Path(path).suffix.casefold() not in ('.wine', '.pc', '.wsquashfs')):
+                continue
+            # ES can retain stale paths, links or files inside a prefix.
+            if have_root and path not in result:
                 continue
             if any(part.startswith('.') for part in Path(path).relative_to(WINDOWS_ROMS).parts):
                 continue

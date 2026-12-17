@@ -34,23 +34,22 @@ wsq_source_folder_visible() {
 
 wsq_select_source_game() {
     local -a items=()
-    local rows="" path base idx=1 choice
+    local rows="" path matched idx=1 choice
 
     [ -d "$WSQ_WINDOWS_DIR" ] || {
         msgbox "$(i18n wsq_create_title)" "$(i18n wsq_windows_missing "$WSQ_WINDOWS_DIR")"
         return 1
     }
 
-    while IFS= read -r path; do
+    while IFS=$'\t' read -r path matched; do
         [ -d "$path" ] || continue
         [ -L "$path" ] && continue
-        base="$(basename "$path")"
-        wsq_source_folder_visible "$base" || continue
+        wsq_source_folder_visible "${path##*/}" || continue
 
-        items+=("$idx" "$base")
+        items+=("$idx" "${path#"$WSQ_WINDOWS_DIR"/}")
         rows+="$path"$'\n'
         idx=$((idx+1))
-    done < <(find -H "$WSQ_WINDOWS_DIR" -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | sort -f)
+    done < <(python3 "$WSQ_UPDATE_HELPER" listing "$WSQ_WINDOWS_DIR" sources)
 
     if [ "${#items[@]}" -eq 0 ]; then
         msgbox "$(i18n wsq_create_title)" "$(i18n wsq_no_source_games "$WSQ_WINDOWS_DIR")"
@@ -520,8 +519,7 @@ PY
 }
 
 wsq_finalize_runner_config() {
-    local game_name="$1" runner="$2"
-    local final_rom="${game_name}.wsquashfs"
+    local final_rom="${1##*/}" runner="$2"
     wsq_set_runner_config "$final_rom" "$runner" || return 1
     if [ -n "${3:-}" ]; then
         python3 "$WT_ROOT/helpers/wsquashfs_options.py" copy "$WSQ_CONF" "$(basename "$3")" "$final_rom"
@@ -612,24 +610,21 @@ wsq_create_new() {
     local WT_MENU_CANCEL_LABEL="$(i18n back)"
     while true; do
         source="$(wsq_select_source_game)" || return
-        [ -d "$source" ] || {
+        [ -d "$source" ] && [ ! -L "$source" ] || {
             msgbox "$(i18n wsq_create_title)" "$(i18n wsq_source_invalid "$source")"
             return
         }
 
-        source="$(readlink -f -- "$source" 2>/dev/null || printf '%s' "$source")"
-        local windows_root
-        windows_root="$(readlink -f -- "$WSQ_WINDOWS_DIR" 2>/dev/null || printf '%s' "$WSQ_WINDOWS_DIR")"
-
-        if [ "$source" = "$windows_root" ]; then
+        # Compare identities without losing the Batocera path of a linked root.
+        if [ "$source" -ef "$WSQ_WINDOWS_DIR" ]; then
             msgbox "$(i18n wsq_create_title)" "$(i18n wsq_source_root_forbidden "$source")"
             return
         fi
 
-        if [[ "$(basename "$source")" == *.wine ]]; then
+        if [[ "${source,,}" == *.wine ]]; then
             target="$source"
             raw_name="$(basename "$source")"
-            raw_name="${raw_name%.wine}"
+            raw_name="${raw_name%.*}"
             game_name="$(wsq_clean_name "$raw_name")"
             [ -n "$game_name" ] || game_name="$raw_name"
 
@@ -638,9 +633,7 @@ wsq_create_new() {
                 return
             }
         else
-            if find "$source" -mindepth 1 -maxdepth 1 \
-                \( -type d \( -iname '*.wine' -o -iname '*.pc' \) -o -type f -iname '*.wsquashfs' \) \
-                -print -quit 2>/dev/null | grep -q .; then
+            if ! python3 "$WT_ROOT/helpers/windows_games.py" "$source" source; then
                 msgbox "$(i18n wsq_create_title)" "$(i18n wsq_source_contains_games "$source")"
                 return
             fi
@@ -650,12 +643,12 @@ wsq_create_new() {
                 wsq_select_template || break
                 template="$WSQ_SELECTED_TEMPLATE"
                 raw_name="$(basename "$source")"
-                raw_name="${raw_name%.pc}"
+                [[ "${raw_name,,}" != *.pc ]] || raw_name="${raw_name%.*}"
                 game_name="$(wsq_clean_name "$raw_name")"
                 [ -n "$game_name" ] || game_name="$raw_name"
                 target="$(dirname "$source")/$game_name.wine"
 
-                [ ! -e "$target" ] || {
+                [ ! -e "$target" ] && [ ! -L "$target" ] || {
                     msgbox "$(i18n wsq_create_title)" "$(i18n wsq_target_exists "$target")"
                     return
                 }
@@ -754,7 +747,8 @@ wsq_retry_pending() {
     if [ -n "$metadata" ] &&
        { [ "$preserve_links" = True ] || [ "$(wsq_state_value save_review_ready)" = 1 ] ||
          [ "$(wsq_state_value phase)" = ready ]; }; then
-        prepared="$WSQ_SAVE_ROOT/$(basename "$prefix" .wine).validated"
+        prepared="${prefix##*/}"
+        prepared="$WSQ_SAVE_ROOT/${prepared%.*}.validated"
         python3 "$WSQ_UPDATE_HELPER" retest "$metadata" --prepared-save "$prepared" >> "$log" 2>&1 || {
             msgbox "$(i18n wsq_update_title)" "$(i18n wsq_update_failed "$prefix" "$log" "$(wsq_update_log_detail "$log")")"
             return 1
@@ -1277,9 +1271,24 @@ wsq_cleanup_internal_savedir() {
     return 0
 }
 
+# Preserve an existing mixed-case extension beside the selected prefix.
+# Do not choose arbitrarily when several variants already exist.
+wsq_adjacent_archive() {
+    local target="${1%.*}.wsquashfs" candidate found=""
+    if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+        for candidate in "${1%.*}".[wW][sS][qQ][uU][aA][sS][hH][fF][sS]; do
+            [ -e "$candidate" ] || [ -L "$candidate" ] || continue
+            [ -z "$found" ] || return 1
+            found="$candidate"
+        done
+    fi
+    printf '%s\n' "${found:-$target}"
+}
+
 wsq_prepare_existing_archive() {
     local archive="$1"
     local choice stamp backup
+    archive="$(wsq_adjacent_archive "$archive")" || return 4
 
     WSQ_LAST_ARCHIVE_BACKUP=""
     WSQ_ARCHIVE_TARGET="$archive"
@@ -1313,17 +1322,11 @@ wsq_prepare_existing_archive() {
     case "$choice" in
         1)
             stamp="$(date '+%Y%m%d-%H%M%S')"
-            case "$archive" in
-                *.wsquashfs) backup="${archive%.wsquashfs}.backup-${stamp}.wsquashfs" ;;
-                *) backup="${archive}.backup-${stamp}" ;;
-            esac
-            while [ -e "$backup" ]; do
+            backup="${archive%.*}.backup-${stamp}.${archive##*.}"
+            while [ -e "$backup" ] || [ -L "$backup" ]; do
                 sleep 1
                 stamp="$(date '+%Y%m%d-%H%M%S')"
-                case "$archive" in
-                    *.wsquashfs) backup="${archive%.wsquashfs}.backup-${stamp}.wsquashfs" ;;
-                    *) backup="${archive}.backup-${stamp}" ;;
-                esac
+                backup="${archive%.*}.backup-${stamp}.${archive##*.}"
             done
             mv -- "$archive" "$backup" || return 5
             WSQ_ARCHIVE_ACTION=backup
@@ -1814,7 +1817,7 @@ wsq_resume_build() {
         build_prompt="$(i18n wsq_build_now)"
     fi
     while yesno "$(i18n wsq_create_title)" "$build_prompt"; do
-        archive="${prefix%.wine}.wsquashfs"
+        archive="${prefix%.*}.wsquashfs"
         wsq_prepare_existing_archive "$archive" choose
         local archive_rc=$?
         if [ "$archive_rc" -ne 0 ]; then
@@ -1836,7 +1839,7 @@ wsq_resume_build() {
         fi
         archive="$WSQ_ARCHIVE_TARGET"
         local final_game_name
-        final_game_name="$(basename "$archive" .wsquashfs)"
+        final_game_name="${archive##*/}"; final_game_name="${final_game_name%.*}"
         if [ "$final_game_name" != "$game_name" ]; then
             dest="$WSQ_SAVE_ROOT/$final_game_name"
             wsq_save_destination_prepare "$dest"
@@ -1870,7 +1873,7 @@ wsq_resume_build() {
 
         dxvk_archive_bundle="$(wsq_confirm_archive_dxvk_bundle "$dxvk_test_bundle" "$archive")"
         if maintenance_squash_wine "$prefix" "$archive" ask-quick; then
-            wsq_finalize_runner_config "$final_game_name" "$runner" "$prefix" || {
+            wsq_finalize_runner_config "$archive" "$runner" "$prefix" || {
                 msgbox "$(i18n wsq_create_title)" "$(i18n wsq_runner_finalize_failed "$archive")"
                 return
             }
@@ -1961,10 +1964,10 @@ wsq_integrity_check() {
     }
     while IFS= read -r path; do
         [ -n "$path" ] || continue
-        items+=("$idx" "$(basename "$path")" off)
+        items+=("$idx" "${path#"$WSQ_WINDOWS_DIR"/}" off)
         rows+="$path"$'\n'
         idx=$((idx+1))
-    done < <(find -H "$WSQ_WINDOWS_DIR" -mindepth 1 -maxdepth 1 -type f -iname '*.wsquashfs' -print 2>/dev/null | sort -f)
+    done < <(python3 "$WT_ROOT/helpers/windows_games.py" "$WSQ_WINDOWS_DIR" archives)
     [ "${#items[@]}" -gt 0 ] || {
         msgbox "$(i18n wsq_integrity_title)" "$(i18n squash_no_wsquashfs)"
         return
@@ -1993,21 +1996,21 @@ wsq_integrity_check() {
             if have_dialog; then
                 DIALOG_TIMEOUT=42 dialog --clear --no-shadow --timeout 1 --ok-label "$(i18n cancel)" \
                     --title "$(i18n wsq_integrity_title)" \
-                    --msgbox "$(i18n wsq_integrity_running "$idx" "$(basename "$path")" "$elapsed")" 14 96
+                    --msgbox "$(i18n wsq_integrity_running "$idx" "${path#"$WSQ_WINDOWS_DIR"/}" "$elapsed")" 14 96
                 rc=$?
                 if [ "$rc" -ne 42 ]; then
                     touch "$cancel"
                     break
                 fi
             else
-                printf '%s\n' "$(i18n wsq_integrity_running "$idx" "$(basename "$path")" "$elapsed")"
+                printf '%s\n' "$(i18n wsq_integrity_running "$idx" "${path#"$WSQ_WINDOWS_DIR"/}" "$elapsed")"
                 sleep 1
             fi
         done
         wait "$pid"
         rc=$?
         if [ -e "$cancel" ]; then
-            result+="$(basename "$path") : $(i18n wsq_integrity_cancelled)"$'\n'
+            result+="${path#"$WSQ_WINDOWS_DIR"/} : $(i18n wsq_integrity_cancelled)"$'\n'
             break
         fi
         case "$rc" in
@@ -2015,7 +2018,7 @@ wsq_integrity_check() {
             3) choice="$(i18n wsq_integrity_unsupported)" ;;
             *) choice="$(i18n wsq_integrity_error)" ;;
         esac
-        result+="$(basename "$path") : $choice"$'\n'
+        result+="${path#"$WSQ_WINDOWS_DIR"/} : $choice"$'\n'
     done <<< "$selected"
     rm -rf -- "$work"
     printf '\n%s\n' "$result" >> "$log"

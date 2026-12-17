@@ -931,7 +931,7 @@ resh_game_menu() {
 resh_game_rows() {
     case "${1:-all}" in
         enabled|installed) python3 "$RESH_HELPER" --home "$WT_HOME" configured-list "$1" ;;
-        *) mangohud_list_games | python3 "$RESH_HELPER" --home "$WT_HOME" status-list ;;
+        *) python3 "$RESH_HELPER" --home "$WT_HOME" status-list "${WINDOWS_ROMS:-/userdata/roms/windows}" ;;
     esac
 }
 
@@ -946,7 +946,7 @@ resh_pick_game() {
     external_disabled="$(i18n resh_external_disabled)"
     external_unsupported="$(i18n resh_external_unknown)"
     while IFS= read -r -d '' path && IFS= read -r -d '' state; do
-        name="${path##*/}"
+        name="${path#"${WINDOWS_ROMS:-/userdata/roms/windows}"/}"
         [[ -z "$query" || "${name,,}" == *"${query,,}"* ]] || continue
         games+=("$path")
         case "$state" in

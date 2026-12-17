@@ -5,7 +5,8 @@ COMPATIBILITÉ
 La prise en charge native de SAVEDIR= nécessite Batocera v42 ou supérieure. Une compatibilité expérimentale et optionnelle pour v41 est proposée dans Gestion des WSquashFS ; v40 reste exclue.
 
 1. CHOISIR LE JEU
-Ouvrez « Créer un WSquashFS depuis un dossier de jeu » et sélectionnez un dossier directement dans /userdata/roms/windows.
+Ouvrez « Créer un WSquashFS depuis un dossier de jeu » et sélectionnez le jeu sous /userdata/roms/windows. Le menu affiche son chemin relatif, par exemple Course/Rallye/Jeu.wine. Le préfixe et l’archive sont créés dans le même dossier que le jeu.
+Les dossiers qui regroupent des jeux ne sont jamais proposés comme données à déplacer. Les dossiers cachés, les liens symboliques et le contenu des jeux .wine et .pc sont exclus de la recherche.
 Un préfixe .wine existant peut être réutilisé. Pour un dossier de jeu à préparer, choisissez le modèle de préfixe proposé. Si nécessaire, le modèle par défaut peut être téléchargé.
 Les données du jeu sont déplacées dans le préfixe : lisez la confirmation avant de continuer.
 

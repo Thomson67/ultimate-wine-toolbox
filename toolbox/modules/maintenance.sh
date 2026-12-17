@@ -26,27 +26,22 @@ maintenance_bottles_cache_build() {
     local tmp
     tmp="$(mktemp /tmp/wt-bottles-scan.XXXXXX)" || return 1
 
-    python3 - "$WT_ROOT/helpers" "$BOTTLES_ROOT" "$WINDOWS_ROMS_DIR" > "$tmp" <<'PY'
+    if ! python3 - "$WT_ROOT/helpers" "$BOTTLES_ROOT" "$WINDOWS_ROMS_DIR" > "$tmp" <<'PY'
 from pathlib import Path
 import subprocess
 import sys
 
 sys.path.insert(0, sys.argv[1])
-from maintenance_environment import ROM_SUFFIXES, bottle_inventory
+from maintenance_environment import bottle_inventory
+from windows_games import game_paths
 
 root = Path(sys.argv[2])
 roms = Path(sys.argv[3])
-SUPPORTED_ROM_EXTENSIONS = tuple(ROM_SUFFIXES)
-
-game_names = set()
-if roms.is_dir():
-    try:
-        for p in roms.iterdir():
-            lower = p.name.casefold()
-            if lower.endswith(SUPPORTED_ROM_EXTENSIONS):
-                game_names.add(lower)
-    except OSError:
-        pass
+errors = []
+game_names = {p.name.casefold() for p in game_paths(roms, inventory=True, errors=errors)}
+if errors:
+    # Never label bottles as orphaned on the basis of an incomplete scan.
+    raise SystemExit(1)
 
 records = bottle_inventory(root)
 
@@ -93,7 +88,10 @@ for kind, runner, name, path in records:
     orphan = "0" if bottle_has_game(kind, name) else "1"
     print("\t".join((kind, runner, name, path, str(sizes.get(path, 0)), orphan)))
 PY
-
+    then
+        rm -f -- "$tmp"
+        return 1
+    fi
     mv -f "$tmp" "$BOTTLES_CACHE"
 }
 
@@ -599,21 +597,21 @@ maintenance_verify_dxvk() {
 
 maintenance_list_wine_dirs() {
     [ -d "$WINDOWS_ROMS_DIR" ] || return 0
-    find -H "$WINDOWS_ROMS_DIR" -mindepth 1 -maxdepth 1 -type d -iname '*.wine' -print 2>/dev/null | sort -f
+    python3 "$WT_ROOT/helpers/windows_games.py" "$WINDOWS_ROMS_DIR" wine
 }
 
 maintenance_list_wsquashfs() {
     [ -d "$WINDOWS_ROMS_DIR" ] || return 0
-    find -H "$WINDOWS_ROMS_DIR" -mindepth 1 -maxdepth 1 -type f -iname '*.wsquashfs' -print 2>/dev/null | sort -f
+    python3 "$WT_ROOT/helpers/windows_games.py" "$WINDOWS_ROMS_DIR" archives
 }
 
 maintenance_next_wsquashfs_name() {
     local dest="$1" base n=1 candidate
-    base="${dest%.wsquashfs}"
+    base="${dest%.*}"
 
     while true; do
         candidate="$base ($n).wsquashfs"
-        [ ! -e "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+        [ ! -e "$candidate" ] && [ ! -L "$candidate" ] && { printf '%s' "$candidate"; return 0; }
         n=$((n+1))
     done
 }
@@ -699,11 +697,11 @@ maintenance_logged_progress() {
 maintenance_squash_wine() {
     local source="$1" dest="$2" validation="${3:-quick}" log="${4:-}" tmp
     local operation_log="${4:-${WT_SESSION_LOG:-/dev/null}}"
-    [ -d "$source" ] || return 1
-    [ -n "$dest" ] || return 1
+    [ -d "$source" ] && [ ! -L "$source" ] || return 1
+    [ -n "$dest" ] && [ ! -L "$dest" ] || return 1
 
     tmp="$dest.tmp-$$"
-    rm -f -- "$tmp" 2>/dev/null || true
+    [ ! -e "$tmp" ] && [ ! -L "$tmp" ] || return 1
 
     if ! maintenance_logged_progress "$(i18n squash_progress_title)" \
         "$(i18n squash_storage_body)" "$operation_log" Storage \
@@ -713,7 +711,7 @@ maintenance_squash_wine() {
 
     if ! maintenance_logged_progress \
         "$(i18n squash_progress_title)" \
-        "$(i18n squash_progress_body "$(basename "$source")")" "$operation_log" Compression \
+        "$(i18n squash_progress_body "${source#"$WINDOWS_ROMS_DIR"/}")" "$operation_log" Compression \
         mksquashfs "$source" "$tmp" -noappend -comp zstd -percentage; then
         rm -f -- "$tmp" 2>/dev/null || true
         return 1
@@ -732,7 +730,7 @@ maintenance_squash_wine() {
     fi
 
     if ! maintenance_logged_progress "$(i18n squash_progress_title)" \
-        "$(i18n squash_finalizing_body "$(basename "$dest")")" "$operation_log" Publication \
+        "$(i18n squash_finalizing_body "${dest#"$WINDOWS_ROMS_DIR"/}")" "$operation_log" Publication \
         python3 "$WT_ROOT/helpers/archive_publish.py" "$tmp" "$dest"; then
         # Retain the completed output if the filesystem refuses atomic rename.
         return 1
@@ -742,58 +740,33 @@ maintenance_squash_wine() {
 }
 
 maintenance_delete_wine_dir_symlink_safe() {
-    local source="$1"
-
-    wt_operation_run python3 - "$WINDOWS_ROMS_DIR" "$source" <<'PY'
-import os
+    wt_operation_run python3 - "$WT_ROOT/helpers" "$WINDOWS_ROMS_DIR" "$1" <<'PYTHON'
+from pathlib import Path
 import sys
+sys.path.insert(0, sys.argv[1])
+from windows_games import delete_game
 
-root = os.path.abspath(sys.argv[1])
-path = os.path.abspath(sys.argv[2])
-
-if os.path.dirname(path) != root:
-    print(f'Source cleanup refused: expected a direct child of {root}, got {path}', file=sys.stderr)
-    raise SystemExit(2)
-if not path.casefold().endswith(".wine"):
-    print(f"Source cleanup refused: not a .wine directory: {path}", file=sys.stderr)
-    raise SystemExit(2)
-if not os.path.isdir(path) or os.path.islink(path):
-    print(f"Source cleanup refused: not a real directory: {path}", file=sys.stderr)
-    raise SystemExit(2)
-
-def remove_tree_no_follow(current):
-    with os.scandir(current) as entries:
-        for entry in entries:
-            p = entry.path
-            if entry.is_symlink():
-                os.unlink(p)
-            elif entry.is_dir(follow_symlinks=False):
-                remove_tree_no_follow(p)
-                os.rmdir(p)
-            else:
-                os.unlink(p)
-
-remove_tree_no_follow(path)
-os.rmdir(path)
-print(f'source_cleanup_done={path}', flush=True)
-PY
+delete_game(Path(sys.argv[2]), Path(sys.argv[3]), wine_only=True)
+print(f"source_cleanup_done={sys.argv[3]}", flush=True)
+PYTHON
 }
 
 maintenance_offer_source_deletion() {
     local source="$1" log="${2:-${WT_SESSION_LOG:-/dev/null}}" announce="${3:-1}"
+    local label="${source#"$WINDOWS_ROMS_DIR"/}"
     [ -e "$source" ] || [ -L "$source" ] || return 0
 
     yesno_default_no "$(i18n squash_delete_source_title)" \
-        "$(i18n squash_delete_source_confirm "$(basename "$source")")" || return 0
+        "$(i18n squash_delete_source_confirm "$label")" || return 0
 
     if maintenance_logged_progress "$(i18n squash_delete_source_title)" \
-        "$(i18n squash_delete_source_progress "$(basename "$source")")" "$log" SourceCleanup \
+        "$(i18n squash_delete_source_progress "$label")" "$log" SourceCleanup \
         maintenance_delete_wine_dir_symlink_safe "$source"; then
         if [ "$announce" != 0 ]; then
-            msgbox "$(i18n squash_delete_source_title)" "$(i18n squash_delete_source_done "$(basename "$source")")"
+            msgbox "$(i18n squash_delete_source_title)" "$(i18n squash_delete_source_done "$label")"
         fi
     else
-        local detail="$(i18n squash_delete_source_failed "$(basename "$source")")"
+        local detail="$(i18n squash_delete_source_failed "$label")"
         [ "$log" = /dev/null ] || detail+="\n\n$log"
         msgbox "$(i18n squash_delete_source_title)" "$detail"
         return 1
@@ -860,34 +833,26 @@ PY
 }
 
 maintenance_unsquash_game() {
-    local source="$1" out_ext="$2" dest tmp rc=0
-    [ -f "$source" ] || return 1
+    local source="$1" out_ext="$2" dest work tmp rc=0
+    [ -f "$source" ] && [ ! -L "$source" ] || return 1
+    case "$out_ext" in wine|pc) ;; *) return 1 ;; esac
 
-    case "$out_ext" in
-        wine|pc) ;;
-        *) return 1 ;;
-    esac
-
-    dest="${source%.wsquashfs}.$out_ext"
-    [ ! -e "$dest" ] || return 2
-
-    tmp="$dest.tmp-$$"
-    rm -rf -- "$tmp" 2>/dev/null || true
-
+    dest="${source%.*}.$out_ext"
+    [ ! -e "$dest" ] && [ ! -L "$dest" ] || return 2
+    # Keep partial prefixes hidden from every picker. Only remove our own work.
+    work="$(mktemp -d "${dest%/*}/.uwt-extract.XXXXXXXX")" || return 1
+    tmp="$work/tree"
     if ! maintenance_run_progress \
         "$(i18n unsquash_progress_title)" \
-        "$(i18n unsquash_progress_body "$(basename "$source")")" \
-        unsquashfs -percentage -d "$tmp" "$source"; then
-        rm -rf -- "$tmp" 2>/dev/null || true
-        return 1
+        "$(i18n unsquash_progress_body "${source#"$WINDOWS_ROMS_DIR"/}")" \
+        unsquashfs -percentage -d "$tmp" "$source" || [ ! -d "$tmp" ] || [ -L "$tmp" ]; then
+        rc=1
+    elif ! mv -nT -- "$tmp" "$dest"; then
+        rc=1
+    elif [ -d "$tmp" ]; then
+        rc=2
     fi
-
-    [ -d "$tmp" ] || {
-        rm -rf -- "$tmp" 2>/dev/null || true
-        return 1
-    }
-
-    mv -- "$tmp" "$dest" || rc=1
+    rm -rf -- "$work"
     return "$rc"
 }
 
@@ -904,7 +869,7 @@ maintenance_select_and_squash() {
 
     while IFS= read -r path; do
         [ -n "$path" ] || continue
-        items+=("$idx" "$(basename "$path")" "off")
+        items+=("$idx" "${path#"$WINDOWS_ROMS_DIR"/}" "off")
         rows+="$path"$'\n'
         idx=$((idx+1))
     done < <(maintenance_list_wine_dirs)
@@ -924,7 +889,7 @@ maintenance_select_and_squash() {
         path="$(sed -n "${id}p" <<< "$rows")"
         [ -n "$path" ] || continue
 
-        dest="${path%.wine}.wsquashfs"
+        dest="${path%.*}.wsquashfs"
         target="$dest"
         success=0
 
@@ -975,7 +940,7 @@ maintenance_select_and_unsquash() {
 
     while IFS= read -r path; do
         [ -n "$path" ] || continue
-        items+=("$idx" "$(basename "$path")" "off")
+        items+=("$idx" "${path#"$WINDOWS_ROMS_DIR"/}" "off")
         rows+="$path"$'\n'
         idx=$((idx+1))
     done < <(maintenance_list_wsquashfs)
@@ -1007,7 +972,7 @@ maintenance_select_and_unsquash() {
                 esac
                 ;;
             *)
-                msgbox "$(i18n squash_title)" "$(i18n unsquash_unknown_type "$(basename "$path")")"
+                msgbox "$(i18n squash_title)" "$(i18n unsquash_unknown_type "${path#"$WINDOWS_ROMS_DIR"/}")"
                 failed=$((failed+1))
                 ;;
         esac
@@ -1035,54 +1000,18 @@ maintenance_squash_menu() {
 maintenance_list_windows_games() {
     [ -d "$WINDOWS_ROMS_DIR" ] || return 0
 
-    find -H "$WINDOWS_ROMS_DIR" -mindepth 1 -maxdepth 1 \
-        \( \
-            \( -type d \( -iname '*.wine' -o -iname '*.pc' \) \) -o \
-            \( -type f \( -iname '*.wsquashfs' -o -iname '*.wtgz' \) \) \
-        \) -print 2>/dev/null | sort -f
+    python3 "$WT_ROOT/helpers/windows_games.py" "$WINDOWS_ROMS_DIR" games
 }
 
 maintenance_delete_game_path_symlink_safe() {
-    local source="$1"
-
-    python3 - "$WINDOWS_ROMS_DIR" "$source" <<'PY'
-import os
+    python3 - "$WT_ROOT/helpers" "$WINDOWS_ROMS_DIR" "$1" <<'PYTHON'
+from pathlib import Path
 import sys
+sys.path.insert(0, sys.argv[1])
+from windows_games import delete_game
 
-root = os.path.abspath(sys.argv[1])
-path = os.path.abspath(sys.argv[2])
-
-if os.path.dirname(path) != root:
-    raise SystemExit(2)
-
-lower = path.casefold()
-
-if lower.endswith((".wsquashfs", ".wtgz")):
-    if not os.path.isfile(path) or os.path.islink(path):
-        raise SystemExit(2)
-    os.unlink(path)
-    raise SystemExit(0)
-
-if not lower.endswith((".wine", ".pc")):
-    raise SystemExit(2)
-if not os.path.isdir(path) or os.path.islink(path):
-    raise SystemExit(2)
-
-def remove_tree_no_follow(current):
-    with os.scandir(current) as entries:
-        for entry in entries:
-            p = entry.path
-            if entry.is_symlink():
-                os.unlink(p)
-            elif entry.is_dir(follow_symlinks=False):
-                remove_tree_no_follow(p)
-                os.rmdir(p)
-            else:
-                os.unlink(p)
-
-remove_tree_no_follow(path)
-os.rmdir(path)
-PY
+delete_game(Path(sys.argv[2]), Path(sys.argv[3]))
+PYTHON
 }
 
 maintenance_delete_windows_games() {
@@ -1092,7 +1021,7 @@ maintenance_delete_windows_games() {
 
     while IFS= read -r path; do
         [ -n "$path" ] || continue
-        items+=("$idx" "$(basename "$path")" "off")
+        items+=("$idx" "${path#"$WINDOWS_ROMS_DIR"/}" "off")
         rows+="$path"$'\n'
         idx=$((idx+1))
         count=$((count+1))
@@ -1111,7 +1040,7 @@ maintenance_delete_windows_games() {
         path="$(sed -n "${id}p" <<< "$rows")"
         [ -n "$path" ] || continue
         selected_paths+="$path"$'\n'
-        selected_names+="• $(basename "$path")"$'\n'
+        selected_names+="• ${path#"$WINDOWS_ROMS_DIR"/}"$'\n'
     done <<< "$selected"
 
     [ -n "$selected_paths" ] || return

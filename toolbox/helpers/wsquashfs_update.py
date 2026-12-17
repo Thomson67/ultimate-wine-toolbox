@@ -16,6 +16,7 @@ from pathlib import Path
 
 from attached_operation import cancellation_signals, defer_cancellation
 from mergerfs_move import MoveRecoveryRequired, rename_in_branches
+from windows_games import ARCHIVES, DIRECTORIES, archive_owners, game_paths, scan
 
 
 def game_name(name):
@@ -28,24 +29,35 @@ def game_name(name):
 
 
 def update_listing(directory, kind, preferred='', exclude=''):
-    """One shallow scan: prefer exact names; suggest first-word matches only as fallback."""
-    entries = list(os.scandir(directory))
+    """Rank archives by title. Keep collection folders out of movable sources."""
+    directory = Path(directory)
     ignored = {'media', 'medias', 'médias', 'image', 'images', 'video', 'videos', 'vidéos',
                'manual', 'manuals', 'music', 'musiques', 'marquee', 'marquees', 'thumbnail',
                'thumbnails', 'screenshot', 'screenshots', 'fanart', 'fanarts', 'boxart',
                'boxarts', 'boxback', 'boxbacks', 'wheel', 'wheels', 'mix', 'mixes',
                'titleshot', 'titleshots', 'cover', 'covers', 'snap', 'snaps',
                'downloaded_images', 'downloaded_videos'}
-    folders = [entry for entry in entries if entry.is_dir(follow_symlinks=False)
-               and not entry.name.startswith('.') and entry.name.casefold() not in ignored]
-    names = {game_name(entry.name) for entry in folders}
-    candidates = folders if kind == 'sources' else [entry for entry in entries
-        if entry.is_file(follow_symlinks=False) and entry.name.casefold().endswith('.wsquashfs')]
+    folders, archives, collections = [], [], set()
+    for parent, children, games in scan(directory, inventory=True):
+        if games:
+            # Ancestors of games are categories, not game data to move.
+            current = parent
+            while current != directory and current not in collections:
+                collections.add(current)
+                current = current.parent
+        if parent == directory or games:
+            folders.extend(p for p in children if p.name.casefold() not in ignored)
+        # Count linked games when identifying categories, but never offer links as sources.
+        games = [p for p in games if not p.is_symlink()]
+        folders.extend(p for p in games if p.suffix.casefold() in DIRECTORIES)
+        archives.extend(p for p in games if p.suffix.casefold() == '.wsquashfs')
+    folders = [p for p in folders if p not in collections]
+    names = {game_name(p.name) for p in folders}
+    candidates = folders if kind == 'sources' else archives
     if kind == 'bases':
-        candidates += [entry for entry in folders if entry.name.casefold().endswith('.wine')
-                       and (Path(entry.path) / 'system.reg').is_file()
-                       and (Path(entry.path) / 'drive_c').is_dir()]
-    candidates = [entry for entry in candidates if entry.path != exclude]
+        candidates += [p for p in folders if p.suffix.casefold() == '.wine'
+                       and (p / 'system.reg').is_file() and (p / 'drive_c').is_dir()]
+    candidates = [p for p in candidates if str(p) != str(exclude)]
     reference_names = {game_name(preferred)} if kind == 'sources' else names
     reference_names.discard('')
     candidate_names = {game_name(entry.name) for entry in candidates}
@@ -73,9 +85,12 @@ def update_listing(directory, kind, preferred='', exclude=''):
             return 1
         return 2
 
+    # Break ties in favour of the selected archive's own category.
+    sibling = Path(exclude).parent if exclude and kind == 'sources' else None
     candidates.sort(key=lambda entry: (rank(entry), -similarity(entry) if rank(entry) == 1 else 0,
-                                       entry.name.casefold(), entry.path))
-    return [(entry.path, rank(entry) < 2) for entry in candidates]
+                                       sibling is not None and entry.parent != sibling,
+                                       entry.name.casefold(), str(entry)))
+    return [(str(entry), rank(entry) < 2) for entry in candidates]
 
 
 def ensure_root_alias(prefix):
@@ -161,6 +176,10 @@ def validate_source(source, prefix, replaceable_links=()):
     if not any(source.iterdir()):
         raise ValueError('the replacement directory is empty')
     for root, dirs, files in os.walk(source, followlinks=False):
+        if any(name.casefold().endswith(DIRECTORIES) for name in dirs):
+            raise ValueError(f'game-content directory contains a game folder: {root}')
+        if any(name.casefold().endswith(ARCHIVES) for name in files):
+            raise ValueError(f'game-content directory contains a game archive: {root}')
         for name in dirs + files:
             path = Path(root) / name
             if (path.is_symlink() and path.relative_to(source).as_posix() not in replaceable_links
@@ -247,6 +266,23 @@ def game_directory(prefix):
     if candidate.is_dir() and not candidate.is_symlink():
         return candidate
     raise ValueError('cannot identify a dedicated game directory from autorun.cmd')
+
+
+def unfinished_preparations(directory):
+    """Check all working prefixes in one process, including nested updates."""
+    for prefix in game_paths(directory):
+        if prefix.suffix.casefold() != '.wine':
+            continue
+        embedded = prefix / '.uwt-update-embedded-save'
+        if embedded.exists() or embedded.is_symlink():
+            yield embedded
+        try:
+            game = game_directory(prefix)
+        except (OSError, ValueError):
+            continue
+        backup = game.with_name(game.name + '.bak')
+        if backup.exists() or backup.is_symlink():
+            yield backup
 
 
 def save_links(prefix, save_root):
@@ -397,12 +433,17 @@ def stage_legacy(manifest):
     save_json(manifest, data)
 
 
-def cleanup_runtime_bottles(root, archive_name):
+def cleanup_runtime_bottles(root, archive_name, *, windows_root=None, folder=None):
     """Remove every cached Wine overlay for one WSquashFS without following symlinks."""
     if (not archive_name or Path(archive_name).name != archive_name or
             "/" in archive_name or "\\" in archive_name or
             not archive_name.casefold().endswith(".wsquashfs")):
         raise ValueError("expected a WSquashFS filename, not a path")
+    if windows_root is not None:
+        owners = archive_owners(windows_root, archive_name)
+        if not owners or len(owners) != 1 or owners[0].parent != folder or owners[0].is_symlink():
+            print(f'Keeping Wine bottles for {archive_name}: no unique local owner', file=sys.stderr)
+            return None
     root = Path(root)
     if root.is_symlink():
         raise ValueError("Wine bottle root must not be a symlink")
@@ -417,7 +458,7 @@ def cleanup_runtime_bottles(root, archive_name):
         for name in list(directories):
             candidate = Path(current) / name
             if name.casefold() != target_name:
-                if candidate.is_symlink():
+                if candidate.is_symlink() or name.casefold().endswith(".wine"):
                     directories.remove(name)
                 continue
             if candidate.is_symlink():
@@ -1279,6 +1320,7 @@ def commit(manifest, staged, prepared_save=None, keep_archive_backup=True):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     sp = p.add_subparsers(dest='action', required=True)
+    sp.add_parser('unfinished').add_argument('directory', type=Path)
     a = sp.add_parser('listing')
     a.add_argument('directory', type=Path); a.add_argument('kind', choices=('archives', 'sources', 'bases')); a.add_argument('--preferred', default=''); a.add_argument('--exclude', default='')
     a = sp.add_parser('prepare')
@@ -1307,6 +1349,8 @@ def main():
     a.add_argument('manifest', type=Path); a.add_argument('staged', type=Path); a.add_argument('--prepared-save', type=Path); a.add_argument('--replace', action='store_true')
     a = sp.add_parser('cleanup-bottles')
     a.add_argument('root', type=Path); a.add_argument('archive_name')
+    a.add_argument('--windows-root', type=Path, required=True)
+    a.add_argument('--folder', type=Path, required=True)
     for action in ('restore-native-saves', 'detach-native-saves', 'recover-original-saves', 'validate-save-links', 'save-backups', 'cleanup-save-backups', 'keep-save-backups', 'cleanup-test', 'profiles', 'restore-save-rules', 'finish-game', 'restore-legacy', 'restore-custom', 'restore-scripts', 'stage-legacy', 'legacy-summary', 'exe', 'game-dir'):
         a = sp.add_parser(action)
         a.add_argument('prefix' if action in ('exe', 'game-dir', 'profiles') else 'manifest', type=Path)
@@ -1320,7 +1364,10 @@ def main():
     a.add_argument('manifest', type=Path); a.add_argument('key')
     a = p.parse_args()
     try:
-        if a.action == 'listing':
+        if a.action == 'unfinished':
+            for path in unfinished_preparations(a.directory):
+                print(path)
+        elif a.action == 'listing':
             for path, matched in update_listing(a.directory, a.kind, a.preferred, a.exclude): print(f'{path}\t{int(matched)}')
         elif a.action == 'prepare': prepare(a.prefix, a.source, a.archive, a.save_root, a.manifest,
                                           a.reuse_prefix, a.replace_source_save_links)
@@ -1344,8 +1391,9 @@ def main():
         elif a.action == 'recover-original-saves': recover_original_saves(a.manifest)
         elif a.action == 'cleanup-test': cleanup_test_saves(a.manifest)
         elif a.action == 'cleanup-bottles':
-            removed = cleanup_runtime_bottles(a.root, a.archive_name)
-            print('\n'.join(removed) if removed else f'No runtime bottle found for {a.archive_name}')
+            removed = cleanup_runtime_bottles(a.root, a.archive_name, windows_root=a.windows_root, folder=a.folder)
+            if removed is not None:
+                print('\n'.join(removed) if removed else f'No runtime bottle found for {a.archive_name}')
         elif a.action == 'profiles': ensure_root_alias(a.prefix)
         elif a.action == 'retest': prepare_retest(a.manifest, a.prepared_save)
         elif a.action == 'save-locations':

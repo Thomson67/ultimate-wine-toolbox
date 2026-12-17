@@ -60,7 +60,7 @@ amx_choose_game() {
     [ -n "$rom" ] || continue
     case "${rom,,}" in *.wine|*.pc|*.wsquashfs) ;; *) continue ;; esac
     games+=("$rom")
-    options+=("${#games[@]}" "$(basename "$rom")")
+    options+=("${#games[@]}" "${rom#"${WINDOWS_ROMS:-/userdata/roms/windows}"/}")
   done < <(mangohud_list_games)
   [ "${#games[@]}" -gt 0 ] || {
     msgbox "AntiMicroX" "$(amx_txt 'Aucun jeu Windows trouvé.' 'No Windows games found.')"
@@ -360,8 +360,8 @@ amx_remove_game_configuration() {
   while IFS=$'\t' read -r rom profile; do
     [ -n "$rom" ] && [ -n "$profile" ] || continue
     games+=("$rom"); profiles+=("$profile")
-    WT_MENU_GAME_LABELS["${#games[@]}"]="$(basename "$rom")"
-    label="$(basename "$rom") — $(basename "$profile")"
+    WT_MENU_GAME_LABELS["${#games[@]}"]="${rom#"${WINDOWS_ROMS:-/userdata/roms/windows}"/}"
+    label="${rom#"${WINDOWS_ROMS:-/userdata/roms/windows}"/} — $(basename "$profile")"
     if [ "$(amx_launcher_cmd configured "$rom" "$profile" 2>/dev/null)" = 1 ]; then label="[Launcher] $label"; fi
     items+=("${#games[@]}" "$label")
   done < <(amx_associations)
@@ -479,8 +479,8 @@ amx_manage_associations() {
     while IFS=$'\t' read -r rom profile; do
       [ -n "$rom" ] && [ -n "$profile" ] || continue
       games+=("$rom")
-      WT_MENU_GAME_LABELS["${#games[@]}"]="$(basename "$rom")"
-      label="$(basename "$rom") — $(basename "$profile")"
+      WT_MENU_GAME_LABELS["${#games[@]}"]="${rom#"${WINDOWS_ROMS:-/userdata/roms/windows}"/}"
+      label="${rom#"${WINDOWS_ROMS:-/userdata/roms/windows}"/} — $(basename "$profile")"
       [ -e "$rom" ] || label+=" $(amx_txt '[jeu absent]' '[game missing]')"
       [ -f "$profile" ] || label+=" $(amx_txt '[profil absent]' '[profile missing]')"
       options+=("${#games[@]}" "$label")

@@ -5,7 +5,8 @@ COMPATIBILITY
 Native SAVEDIR= support requires Batocera v42 or later. An optional experimental boot patch for v41 is available in WSquashFS Management. V40 remains excluded.
 
 1. SELECT THE GAME
-Open the WSquashFS creation entry and select a folder directly inside /userdata/roms/windows.
+Open the WSquashFS creation entry and select the game under /userdata/roms/windows. The menu shows its relative path, for example Racing/Rally/Game.wine. The prefix and archive stay in the same folder as the game.
+Folders containing other games cannot be moved as a game source. The search skips hidden folders, symbolic links and the contents of .wine and .pc games.
 You can reuse an existing .wine prefix. For a game folder that needs preparation, choose a prefix template. The default template can be downloaded if needed.
 Game data is moved into the prefix: read the confirmation before continuing.
 

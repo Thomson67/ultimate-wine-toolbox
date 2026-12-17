@@ -1,4 +1,4 @@
-"""Read the environment summary without walking game or prefix trees."""
+"""Read the environment summary without entering game containers."""
 import argparse
 from datetime import datetime
 import json
@@ -11,8 +11,8 @@ from xml.etree.ElementTree import ParseError
 
 import es_options
 from toolbox_backup import BACKUP_METADATA
+from windows_games import game_paths
 
-ROM_SUFFIXES = {".pc", ".exe", ".wine", ".wsquashfs", ".wtgz"}
 HOOKS = ("mangohud", "dxvk", "reshade", "antimicrox", "virtual-keyboard", "es-launcher")
 WINDOWS_OPTION = re.compile(r'^windows(?:\["[^"\r\n]+"\])?\.(core|wine-runner|uwt_dxvk)$')
 SETTINGS_DEFAULTS = {"", "auto", "default", "batocera", "none"}
@@ -132,11 +132,9 @@ def report(system, home, roms, custom, native, language):
     unknown = "inconnue" if fr else "unknown"
     runners = directories(custom)
     umu = [runner for runner in runners if runner.name.endswith("-UMU")]
-    try:
-        # Count directory entries by name; no per-game stat or recursive scan.
-        with os.scandir(roms) as entries:
-            games = sum(Path(entry.name).suffix.lower() in ROM_SUFFIXES for entry in entries)
-    except OSError:
+    errors = []
+    games = sum(1 for _ in game_paths(roms, inventory=True, errors=errors))
+    if errors:
         games = "indisponible" if fr else "unavailable"
     bottles = len(bottle_inventory(system / "wine-bottles/windows"))
     try:

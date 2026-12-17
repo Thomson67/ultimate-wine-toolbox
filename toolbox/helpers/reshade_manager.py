@@ -920,7 +920,11 @@ def main():
             else:
                 reshade_pack.remove(home, rom, args.runner, args.bottles, args.legacy)
         elif args.command == 'status-list':
-            paths = sys.stdin.read().splitlines()
+            if args.rom is None:
+                paths = sys.stdin.read().splitlines()
+            else:
+                from windows_games import sorted_games
+                paths = map(str, sorted_games(args.rom))
             for path, state in list_statuses(home, paths):
                 sys.stdout.buffer.write(os.fsencode(path) + b'\0' + state.encode() + b'\0')
         elif args.command == 'configured-list':

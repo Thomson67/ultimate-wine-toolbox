@@ -28,6 +28,8 @@ class SimpleSquashCompletionTests(unittest.TestCase):
         wrapper = self.bin / 'python3'
         wrapper.write_text(f'#!{sys.executable}\n' + r'''
 import os, sys, time
+# Detect dir_fd support with the native os.unlink before installing the delay.
+import shutil
 from pathlib import Path
 home = Path(os.environ['TEST_HOME'])
 def gate(stage):

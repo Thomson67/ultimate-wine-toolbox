@@ -71,6 +71,8 @@ wt_clear_tty() { :; }; clear() { :; }; i18n() { printf '%s' "$1"; }
 
     def test_source_cleanup_stops_when_toolbox_session_is_closed(self):
         self.tool('python3', """import os, sys, time, json
+# Detect dir_fd support with the native os.unlink before installing the delay.
+import shutil
 from pathlib import Path
 if sys.argv[1] != '-':
     os.execv(sys.executable, [sys.executable, *sys.argv[1:]])

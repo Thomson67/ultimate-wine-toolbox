@@ -268,7 +268,7 @@ $rows"; return 1
       [ -n "$path" ] || continue
       games+=("$path"$'\t'"$name")
       WT_MENU_GAME_LABELS["${#games[@]}"]="$name"
-      items+=("${#games[@]}" "$name — ${path##*/}")
+      items+=("${#games[@]}" "$name — ${path#"${WINDOWS_ROMS:-/userdata/roms/windows}"/}")
     done <<< "$rows"
     choice="$(WT_MENU_LIST=1 menu_select "$title" "$(community_txt 'Choisir le jeu Windows (.wine, .pc ou .wsquashfs)' 'Choose a Windows game (.wine, .pc or .wsquashfs)')" \
       search "$(community_txt 'Rechercher un jeu' 'Search for a game')" "${items[@]}" back "$(i18n back)")" || return 1
@@ -428,8 +428,8 @@ community_choose_profile_game() {
   while IFS=$'\t' read -r rom profile; do
     [ -n "$rom" ] && [ -f "$profile" ] || continue
     games+=("$rom")
-    WT_MENU_GAME_LABELS["${#games[@]}"]="$(basename "$rom")"
-    label="$(basename "$rom") — $(basename "$profile")"
+    WT_MENU_GAME_LABELS["${#games[@]}"]="${rom#"${WINDOWS_ROMS:-/userdata/roms/windows}"/}"
+    label="${rom#"${WINDOWS_ROMS:-/userdata/roms/windows}"/} — $(basename "$profile")"
     if [ "$(amx_launcher_cmd configured "$rom" "$profile" 2>/dev/null)" = 1 ]; then
       label="[Launcher] $label"
     fi
@@ -454,7 +454,7 @@ community_export_configs() {
     while IFS=$'\t' read -r rom profile; do
       [ -n "$rom" ] && [ -f "$profile" ] || continue
       games+=("$rom")
-      label="$(basename "$rom")"
+      label="${rom#"${WINDOWS_ROMS:-/userdata/roms/windows}"/}"
       if [ "$(amx_launcher_cmd configured "$rom" "$profile" 2>/dev/null)" = 1 ]; then label="[Launcher] $label"; fi
       items+=("${#games[@]}" "$label" off)
     done < <(amx_associations)

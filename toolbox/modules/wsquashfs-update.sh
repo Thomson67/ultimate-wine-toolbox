@@ -87,19 +87,7 @@ PY
 
 wsq_find_unfinished_preparations() {
     [ -d "$WSQ_WINDOWS_DIR" ] || return 0
-    local prefix relative game artifact
-    while IFS= read -r -d '' prefix; do
-        artifact="$prefix/.uwt-update-embedded-save"
-        if [ -e "$artifact" ] || [ -L "$artifact" ]; then
-            printf '%s\n' "$artifact"
-        fi
-        relative="$(python3 "$WSQ_UPDATE_HELPER" game-dir "$prefix" 2>/dev/null)" || continue
-        game="$prefix/$relative"
-        artifact="$game.bak"
-        if [ -e "$artifact" ] || [ -L "$artifact" ]; then
-            printf '%s\n' "$artifact"
-        fi
-    done < <(find -H "$WSQ_WINDOWS_DIR" -mindepth 1 -maxdepth 1 -type d -name '*.wine' -print0 2>/dev/null)
+    python3 "$WSQ_UPDATE_HELPER" unfinished "$WSQ_WINDOWS_DIR"
 }
 
 wsq_pending_guard() {
@@ -252,8 +240,8 @@ wsq_update_select_source() {
     local -A WT_MENU_GAME_LABELS=()
     while IFS=$'\t' read -r path matched; do
         [ -d "$path" ] && [ ! -L "$path" ] || continue
-        base="$(basename "$path")"
-        wsq_source_folder_visible "$base" || continue
+        wsq_source_folder_visible "${path##*/}" || continue
+        base="${path#"$WSQ_WINDOWS_DIR"/}"
         folders+=("$path")
         [ "$matched" != 1 ] || WT_MENU_GAME_LABELS["$idx"]="$base"
         [ "$matched" != 1 ] || base="$base — $(i18n wsq_update_name_match)"
@@ -321,7 +309,7 @@ wsq_update_prefix_target() {
 
 wsq_update_new() {
     wsq_pending_guard || return
-    local archive source prefix game_name exe_rel runner snapshot metadata log choice idx=1 rows="" path stamp matched label base reuse_prefix=0 phase
+    local archive source prefix game_name exe_rel runner snapshot metadata log choice idx=1 rows="" path stamp matched label display base reuse_prefix=0 phase
     local source_links preserve_links
     local -a prepare_args=()
     local WT_MENU_CANCEL_LABEL="$(i18n back)"
@@ -332,12 +320,13 @@ wsq_update_new() {
     }
     while IFS=$'\t' read -r path matched; do
         [ -n "$path" ] || continue
-        label="${path##*/}"
+        label="${path#"$WSQ_WINDOWS_DIR"/}"
+        display="$label"
         if [ -d "$path" ]; then
             label="$label — $(i18n wsq_update_reuse_label)"
         fi
         [ "$matched" != 1 ] || label="$label — $(i18n wsq_update_name_match)"
-        [ "$label" = "${path##*/}" ] || WT_MENU_GAME_LABELS["$idx"]="${path##*/}"
+        [ "$label" = "$display" ] || WT_MENU_GAME_LABELS["$idx"]="$display"
         items+=("$idx" "$label")
         rows+="$path"$'\n'
         idx=$((idx+1))
@@ -354,13 +343,20 @@ wsq_update_new() {
         if [ -d "$base" ] && [ ! -L "$base" ]; then
             reuse_prefix=1
             prefix="$base"
-            archive="${base%.*}.wsquashfs"
+            if ! archive="$(wsq_adjacent_archive "$base")" || [ -L "$archive" ]; then
+                msgbox "$(i18n wsq_update_title)" "$(i18n wsq_archive_conflict_invalid "${base%.*}.wsquashfs")"
+                continue
+            fi
             prepare_args+=(--reuse-prefix)
             python3 "$WSQ_UPDATE_HELPER" game-dir "$prefix" >/dev/null 2>&1 || {
                 msgbox "$(i18n wsq_update_title)" "$(i18n wsq_update_prefix_required)"; continue
             }
         else
             archive="$base"
+        fi
+        if python3 "$WT_ROOT/helpers/windows_games.py" "$WSQ_WINDOWS_DIR" shared --archive "$archive"; then
+            yesno_default_no "$(i18n wsq_update_title)" \
+                "$(i18n wsq_update_shared_name "${archive#"$WSQ_WINDOWS_DIR"/}")" || continue
         fi
         while true; do
             source="$(wsq_update_select_source "${archive##*/}" "$base")" || break
@@ -383,6 +379,11 @@ wsq_update_new() {
             break 2
         done
     done
+    # Validate manually browsed folders before removing an existing working prefix.
+    if ! python3 "$WT_ROOT/helpers/windows_games.py" "$source" source; then
+        msgbox "$(i18n wsq_update_title)" "$(i18n wsq_source_contains_games "$source")"
+        return 1
+    fi
     if [ "$reuse_prefix" -eq 0 ] && [ -e "$prefix" ]; then
         maintenance_delete_wine_dir_symlink_safe "$prefix" || {
             msgbox "$(i18n wsq_update_title)" "$(i18n wsq_source_invalid "$prefix")"; return
@@ -681,7 +682,7 @@ wsq_resume_update() {
     preserve_links="$(python3 "$WSQ_UPDATE_HELPER" value "$metadata" preserve_save_links)" || return
     managed_saves="$(python3 "$WSQ_UPDATE_HELPER" value "$metadata" managed_saves)" || return
     original_name="$game_name"
-    game_name="$(basename "$prefix" .wine).validated"
+    game_name="${prefix##*/}"; game_name="${game_name%.*}.validated"
     prepared_save="$WSQ_SAVE_ROOT/$game_name"
     if [ "$(python3 "$WSQ_UPDATE_HELPER" value "$metadata" committed)" = True ]; then
         phase=committed
@@ -801,7 +802,8 @@ wsq_resume_update() {
         msgbox "$(i18n wsq_update_title)" "$(i18n wsq_update_failed "$prefix" "$log" "$(wsq_update_log_detail "$log")")"; return
     }
     python3 "$WSQ_UPDATE_HELPER" cleanup-bottles \
-        "/userdata/system/wine-bottles/windows" "$(basename "$archive")" >> "$log" 2>&1 || {
+        "/userdata/system/wine-bottles/windows" "$(basename "$archive")" \
+        --windows-root "$WSQ_WINDOWS_DIR" --folder "${archive%/*}" >> "$log" 2>&1 || {
         msgbox "$(i18n wsq_update_title)" "$(i18n wsq_update_bottles_cleanup_failed "$log")"
         return
     }

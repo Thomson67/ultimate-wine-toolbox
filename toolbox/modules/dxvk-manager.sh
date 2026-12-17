@@ -477,12 +477,9 @@ dxvk_set_game_bundle() (
 )
 
 dxvk_list_games() {
-    [ -d "/userdata/roms/windows" ] || return 0
-    find -H "/userdata/roms/windows" -mindepth 1 \
-        \( -name '.*' -prune \) -o \
-        \( -type d \( -iname '*.pc' -o -iname '*.wine' \) -print -prune \) -o \
-        \( -type f \( -iname '*.wsquashfs' -o -iname '*.wtgz' \) -print \) \
-        2>/dev/null | sort -f
+    local root="${WINDOWS_ROMS:-/userdata/roms/windows}"
+    [ -d "$root" ] || return 0
+    python3 "${WT_ROOT:-${BASH_SOURCE[0]%/*}/..}/helpers/windows_games.py" "$root" games
 }
 
 dxvk_choose_bundle_value() {
@@ -535,11 +532,11 @@ dxvk_assign_games_menu() {
         [ -n "$path" ] || continue
         current="$(dxvk_game_bundle "$path")"
         if [ "$current" = "$bundle" ]; then
-            items+=("$idx" "$(basename "$path") | $(i18n dxvk_assigned)" "on")
+            items+=("$idx" "${path#"${WINDOWS_ROMS:-/userdata/roms/windows}"/} | $(i18n dxvk_assigned)" "on")
         elif [ -n "$current" ]; then
-            items+=("$idx" "$(basename "$path") | $current" "off")
+            items+=("$idx" "${path#"${WINDOWS_ROMS:-/userdata/roms/windows}"/} | $current" "off")
         else
-            items+=("$idx" "$(basename "$path")" "off")
+            items+=("$idx" "${path#"${WINDOWS_ROMS:-/userdata/roms/windows}"/}" "off")
         fi
         rows+="$path"$'\n'
         idx=$((idx+1))
@@ -579,7 +576,7 @@ dxvk_clear_games_menu() {
 
     while IFS=$'\t' read -r bundle path; do
         [ -n "$bundle" ] && [ -n "$path" ] || continue
-        items+=("$idx" "$(basename "$path") | $bundle" "off")
+        items+=("$idx" "${path#"${WINDOWS_ROMS:-/userdata/roms/windows}"/} | $bundle" "off")
         rows+="$path"$'\n'
         idx=$((idx+1))
         count=$((count+1))

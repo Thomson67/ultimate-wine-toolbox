@@ -1,14 +1,8 @@
 # Documentation — Ultimate Wine Toolbox
 
-Ces guides décrivent Ultimate Wine Toolbox **v0.11.0**, avec le catalogue
-ReShade étendu, les packs locaux, les collections de presets et leur gestion.
-La mise à jour normale conserve les configurations créées pendant les tests.
-Les anciennes notes de release restent propres à leur version.
+Les guides de [création](../toolbox/docs/fr/creation.txt) et de [mise à jour](../toolbox/docs/fr/update.txt) expliquent comment gérer les jeux WSquashFS dans les sous-dossiers de `/userdata/roms/windows`. Les [notes de la v0.11.11](../release-notes/v0.11.11.md) détaillent le correctif.
 
-These guides describe **v0.11.0**, including the expanded ReShade catalogue,
-local bundles and preset collection management. Normal updates retain existing
-configurations. A successful test on one setup does not establish compatibility
-with every game and runner.
+The [creation](../toolbox/docs/en/creation.txt) and [update](../toolbox/docs/en/update.txt) guides explain how to manage WSquashFS games in subfolders of `/userdata/roms/windows`. See the [v0.11.11 release notes](../release-notes/v0.11.11.md) for details.
 
 ## Guides disponibles / Available guides
 

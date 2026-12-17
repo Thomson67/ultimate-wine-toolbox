@@ -6,6 +6,12 @@ Replace the game files with a newer version while retaining launch settings and 
 1. PREPARE THE NEW VERSION
 In WSquashFS Management, choose Update a WSquashFS. Select the archive and the folder containing the new game files directly. The source folder is moved into the working prefix and will no longer remain at its original location. Allow space for extraction and recompression.
 
+The list includes archives in subfolders of /userdata/roms/windows. The displayed paths distinguish games with the same filename. The working prefix and updated archive stay in the game’s folder. When several sources match a title equally well, the one in the selected folder comes first.
+
+Batocera may share Wine settings and saves between archives with identical filenames. In this case the Toolbox warns you before updating and keeps the Wine bottle. Use distinct filenames to keep these games separate.
+
+Integrity checks, extraction and updates use the same list of .wsquashfs archives. The search skips symbolic links both inside subfolders and at the top level of the library.
+
 2. TEST THE GAME
 The first test keeps the archive’s executable and arguments. Check launch, controllers, loading progress and saving again. On return, Review / change the game executable lets you correct the launch command. Original start.bat files are preserved. The old game folder remains in .bak until launch is validated.
 
@@ -21,7 +27,7 @@ Inspection is also available for legacy save links. When a link targets the shar
 4. COMPRESS AND FINALIZE
 Choose to back up the old archive before replacement or replace it directly. After compression, run the proposed full check or skip it. Cancel at this stage does not replace the archive. Skipped checks can be run later from WSquashFS Management.
 
-An unfinished operation can be resumed from the menu. Errors identify the retained prefix and the log to inspect. After success, old game bottles are cleaned and removing the working prefix is offered. Finally, launch the new WSquashFS and verify your progress.
+An unfinished operation can be resumed from the menu. Errors identify the retained prefix and the log to inspect. After a successful update, the Toolbox offers to remove the working prefix. It only cleans up old Wine bottles if it can verify that the game has a unique filename. Finally, launch the new WSquashFS and verify your progress.
 
 Exact names have priority. Without an exact match, suggestions rank by the number of consecutive shared words at the start of the title. Verify these suggestions; other folders and Browse remain available. After success, “Update another WSquashFS” starts the next update.
 

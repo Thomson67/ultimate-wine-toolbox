@@ -10,7 +10,7 @@ winetricks_game_menu() {
         while IFS= read -r path; do
             [ -n "$path" ] || continue
             games+=("$path")
-            items+=("$idx" "$(basename "$path")")
+            items+=("$idx" "${path#"$WSQ_WINDOWS_DIR"/}")
             idx=$((idx+1))
         done < <(python3 "$WT_ROOT/helpers/winetricks_games.py" list "$WSQ_WINDOWS_DIR")
         choice="$(menu_select "$(i18n winetricks_tools_title)" "$(i18n winetricks_tools_intro)" \

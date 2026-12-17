@@ -6,7 +6,13 @@
 
 Créée par **Thomsonito**.
 
-**Version stable : [v0.11.10](https://github.com/Thomson67/ultimate-wine-toolbox/releases/tag/v0.11.10).**
+**[Version stable v0.11.11](https://github.com/Thomson67/ultimate-wine-toolbox/releases/tag/v0.11.11)**
+
+## Nouveautés de la v0.11.11
+
+Les menus de la Toolbox retrouvent les archives `.wsquashfs` dans les sous-dossiers de `/userdata/roms/windows`. Le chemin relatif permet de distinguer deux jeux de même nom. L’extraction et la recompression conservent le dossier choisi.
+
+[Notes de version v0.11.11](release-notes/v0.11.11.md)
 
 ## Nouveautés de la v0.11.10
 
@@ -299,7 +305,7 @@ Le premier test conserve le lancement défini dans l’archive ; il n’y a plus
 
 Après compression, choisissez de lancer le contrôle complet ou de l’ignorer avant le remplacement. Le contrôle est proposé par défaut ; Annuler conserve le préfixe de travail et l’archive originale. À la fin, choisissez « Sauvegarder l’ancien WSquashFS puis remplacer » ou « Remplacer directement ». Les copies de sécurité `.backup-…` créées avant les essais restent disponibles pendant la publication. Après réussite, un choix permet de conserver ou supprimer les copies créées par cette opération ; les sauvegardes actives et l’éventuel backup de l’archive restent en place. Les anciens backups ne sont pas supprimés globalement. Les modifications de `batocera.conf` restent sauvegardées. En cas d’échec de compression, les sauvegardes originales restent en place. Une mise à jour en attente se reprend depuis le menu. Une copie temporaire provenant d’une ancienne opération interrompue reste disponible pour récupération. La suppression du préfixe de travail est proposée à la fin.
 
-Après remplacement réussi, les bottles associées à cette archive sont nettoyées pour que le prochain lancement reparte des fichiers et réglages mis à jour. Cela évite notamment de conserver une ancienne configuration MangoHud.
+Après remplacement, la Toolbox nettoie les bouteilles Wine associées au jeu pour que le prochain lancement utilise les fichiers et réglages mis à jour. Elle conserve les bouteilles si la recherche est incomplète ou si une autre archive porte le même nom. Dans ce dernier cas, elle vous avertit avant la mise à jour. Batocera peut partager les réglages et les sauvegardes de ces jeux même s’ils se trouvent dans des dossiers différents.
 
 Prévoyez de la place pour l’extraction, les copies de sécurité et la nouvelle archive. La gestion native `SAVEDIR=` nécessite Batocera v42 ou supérieur. Pour v41 uniquement, Gestion des WSquashFS propose une compatibilité expérimentale activable au démarrage, avec sauvegarde et restauration du lanceur. Voir [le protocole de test v41](docs/V41_SAVEDIR_TEST_FR.md).
 

@@ -73,7 +73,7 @@ resh_pick_game all
             self.assertEqual(rows[::2], ['1', '2', '3'])
             self.assertEqual(rows[1::2], ['Alpha.wsquashfs — ' + 'Activé',
                                         'Bêta.PC — ' + 'Installé, désactivé',
-                                        'Gamma.wine — ' + 'Non installé'])
+                                        'nested/Gamma.wine — ' + 'Non installé'])
 
 
 if __name__ == '__main__':

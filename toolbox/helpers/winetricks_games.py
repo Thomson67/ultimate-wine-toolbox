@@ -3,6 +3,8 @@
 import argparse
 from pathlib import Path
 
+from windows_games import game_paths
+
 
 def valid_prefix(path):
     return (not path.is_symlink() and path.is_dir()
@@ -18,8 +20,8 @@ def valid_prefix(path):
 def prefixes(directory):
     if not directory.is_dir():
         return []
-    return sorted((p for p in directory.iterdir() if valid_game(p)),
-                  key=lambda p: p.name.casefold())
+    return sorted((p for p in game_paths(directory) if valid_game(p)),
+                  key=lambda p: (p.name.casefold(), str(p)))
 
 
 def valid_game(path):

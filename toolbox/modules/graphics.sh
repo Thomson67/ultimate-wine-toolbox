@@ -61,11 +61,7 @@ mangohud_set_game_override() {
 
 mangohud_list_games() {
     [ -d "$WINDOWS_ROMS" ] || return 0
-    find -H "$WINDOWS_ROMS" -mindepth 1 \
-        \( -name '.*' -prune \) -o \
-        \( -type d \( -iname '*.pc' -o -iname '*.wine' \) -print -prune \) -o \
-        \( -type f \( -iname '*.wsquashfs' -o -iname '*.wtgz' \) -print \) \
-        2>/dev/null | sort -f
+    python3 "${WT_ROOT:-${BASH_SOURCE[0]%/*}/..}/helpers/windows_games.py" "$WINDOWS_ROMS" games
 }
 
 mangohud_game_menu() {
@@ -77,9 +73,9 @@ mangohud_game_menu() {
         state="$(mangohud_game_override "$path")"
 
         if [ "$state" = "on" ]; then
-            items+=("$idx" "$(basename "$path")" "on")
+            items+=("$idx" "${path#"$WINDOWS_ROMS"/}" "on")
         else
-            items+=("$idx" "$(basename "$path")" "off")
+            items+=("$idx" "${path#"$WINDOWS_ROMS"/}" "off")
         fi
 
         rows+="$path"$'\n'
@@ -127,7 +123,7 @@ mangohud_disable_individual_menu() {
         [ "$state" = "on" ] || continue
         [ -n "$path" ] || continue
 
-        items+=("$idx" "$(basename "$path")" "off")
+        items+=("$idx" "${path#"$WINDOWS_ROMS"/}" "off")
         rows+="$path"$'\n'
         idx=$((idx+1))
         count=$((count+1))
@@ -284,7 +280,7 @@ mangohud_game_controls_menu() {
     local -a paths=() items=()
     while IFS= read -r path; do
         paths+=("$path")
-        items+=("$idx" "$(basename "$path")")
+        items+=("$idx" "${path#"$WINDOWS_ROMS"/}")
         idx=$((idx+1))
     done < <(mangohud_list_games)
     if [ "${#paths[@]}" -eq 0 ]; then

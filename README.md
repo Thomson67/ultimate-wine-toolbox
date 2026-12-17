@@ -6,7 +6,13 @@
 
 Created by **Thomsonito**.
 
-**Stable version: [v0.11.10](https://github.com/Thomson67/ultimate-wine-toolbox/releases/tag/v0.11.10).**
+**[Stable version v0.11.11](https://github.com/Thomson67/ultimate-wine-toolbox/releases/tag/v0.11.11)**
+
+## New in v0.11.11
+
+Toolbox menus now find `.wsquashfs` archives in subfolders of `/userdata/roms/windows`. Relative paths distinguish games with identical filenames. Extraction and recompression keep the game in the selected folder.
+
+[v0.11.11 release notes](release-notes/v0.11.11.md)
 
 ## New in v0.11.10
 
@@ -296,7 +302,7 @@ The first test keeps the archive's existing launch command; executable selection
 
 After compression, choose to run or skip the full integrity check before replacement. Checking is offered first; Cancel preserves the working prefix and the original archive. At completion, choose backup and replacement of the old archive or direct replacement. The `.backup-…` safety copies made before testing remain available during publication. After success, choose whether to keep or delete the copies created by this operation; active saves and any archive backup remain in place. Older backups are not globally deleted. Changes to `batocera.conf` remain backed up. Compression failure leaves original saves in place. Resume pending updates from the menu. A temporary copy from an older interrupted operation remains available for recovery. Deleting the working prefix is optional at completion.
 
-After successful replacement, bottles associated with the archive are cleaned so the next launch uses the updated files and settings. This prevents stale configurations such as an older MangoHud setup from surviving the update.
+After replacement, the Toolbox clears the game's Wine bottles so the next launch uses the updated files and settings. It keeps the bottles if the scan is incomplete or another archive has the same filename. In the latter case, the Toolbox warns you before updating. Batocera may share settings and saves between these games even when they are in different folders.
 
 Allow space for extraction, safety copies and the new archive. Native `SAVEDIR=` support requires Batocera v42 or newer. For v41 only, WSquashFS Management offers an experimental boot service with launcher backup and restoration. Enable or disable it from the Toolbox; v40 and .pc launches are not covered.
 

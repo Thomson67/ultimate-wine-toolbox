@@ -15,6 +15,7 @@ osk_game_menu() {
     local error_key="${virtual_error:-osk_config_error}"
     [ "${virtual_feature:-keyboard}" != mouse ] || prompt="$(i18n mouse_game_help)"
     local -a games=() items=()
+    local root="${WINDOWS_ROMS:-/userdata/roms/windows}" label
     local -A labels=([on]="$(osk_label on)" [off]="$(osk_label off)" [inherit]="$(osk_label inherit)")
     local -A WT_MENU_GAME_LABELS=()
     if [ "$mode" = configured ]; then
@@ -35,8 +36,10 @@ osk_game_menu() {
     while IFS=$'\t' read -r state rom; do
         [ -n "$rom" ] || continue
         games+=("$rom")
-        WT_MENU_GAME_LABELS["$idx"]="${rom##*/}"
-        items+=("$idx" "${rom##*/} — ${labels[$state]}")
+        label="${rom#"$root"/}"
+        [ "$label" != "$rom" ] || label="${rom##*/}"
+        WT_MENU_GAME_LABELS["$idx"]="$label"
+        items+=("$idx" "$label — ${labels[$state]}")
         idx=$((idx+1))
     done <<< "$rows"
     if [ "${#games[@]}" -eq 0 ]; then
@@ -46,7 +49,7 @@ osk_game_menu() {
     [[ "$selected" =~ ^[0-9]+$ ]] || return
     [ "$selected" -ge 1 ] && [ "$selected" -le "${#games[@]}" ] || return
     rom="${games[$((selected-1))]}"
-    state="$(menu_select "${rom##*/}" "$prompt" \
+    state="$(menu_select "${WT_MENU_GAME_LABELS[$selected]}" "$prompt" \
         inherit "$(i18n osk_inherit)" on "$(i18n enabled)" off "$(i18n disabled)" back "$(i18n back)")" || return
     case "$state" in on|off|inherit) osk_cmd set --rom "$rom" --value "$state" || msgbox "$feature_title" "$(i18n "$error_key")" ;; esac
 }
