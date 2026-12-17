@@ -10,7 +10,7 @@ Created by **Thomsonito**.
 
 ## New in v0.11.10
 
-The **Wine Runner Starter Pack** now includes **wine-proton-v44** (Wine-Proton 11.0-1 with the Batocera 44 controller patch) and **GE-Proton-11-16-UMU**. You can install either runner individually. UMU uses the directory name `GE-Proton11-16-UMU`.
+The **Wine Runner Starter Pack** now includes **wine-proton-v44** (Wine-Proton 11.0-1 with the Batocera 44 controller patch) and **GE-Proton-11-16-UMU**. Batocera 44 already ships Wine-Proton, so the Starter Pack excludes **wine-proton-v44** from both full and individual installation on that version. UMU uses the directory name `GE-Proton11-16-UMU`.
 
 [v0.11.10 release notes](release-notes/v0.11.10.md)
 

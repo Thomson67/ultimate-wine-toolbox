@@ -9,6 +9,65 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class StarterStatusTests(unittest.TestCase):
+    def test_wine_proton_v44_is_excluded_only_on_batocera_44(self):
+        script = r'''
+source toolbox/modules/starter-pack.sh
+batocera-version() { echo "$TEST_VERSION"; }
+starter_status_tsv
+'''
+        other_versions = ('43.1', '43uv.1', '45', '440', 'unknown')
+        for version in ('44', '44.1', '44cPu3v 2026/11/16', '44cOPu4v-dev-db986eade9',
+                        'Batocera.linux v44', *other_versions):
+            with self.subTest(version=version):
+                result = subprocess.run(['bash', '-c', script], cwd=ROOT, check=True,
+                                        env=dict(os.environ, WT_ROOT=str(ROOT / 'toolbox'),
+                                                 TEST_VERSION=version),
+                                        capture_output=True, text=True)
+                self.assertEqual('CLASSIC\twine-proton-v44\t' in result.stdout,
+                                 version in other_versions)
+                self.assertIn('UMU\tGE-Proton11-16-UMU\t', result.stdout)
+
+    def test_v44_skips_bundled_runner_in_both_modes_and_at_download(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            catalog = json.loads((ROOT / 'toolbox/data/runners.json').read_text())
+            catalog['install_path'] = tmp
+            (base / 'runners.json').write_text(json.dumps(catalog))
+            script = r'''
+set -eu
+source toolbox/lib/common.sh
+source toolbox/modules/starter-pack.sh
+RUNNERS_DATA="$TEST_ROOT/runners.json"
+BATOCERA_CUSTOM_WINE="$TEST_ROOT"
+STARTER_STAGE="$TEST_ROOT"
+batocera-version() { echo '44cPu3v 2026/11/16'; }
+free_bytes_userdata() { echo 99999999999; }
+yesno() { return 0; }
+human_bytes() { echo "$1"; }
+i18n() { echo "$*"; }
+checklist_select() { printf '%s\n' "$@" > "$TEST_ROOT/menu"; echo 'UMU:GE-Proton11-16-UMU'; }
+install_starter_tokens() { printf '%s' "$1" > "$TEST_ROOT/$mode"; }
+download_file() { touch "$TEST_ROOT/download"; return 1; }
+starter_summary_values
+mode=full install_starter_pack
+mode=selected install_selected_starter_runners
+install_classic_runner_row wine-proton-v44 unused unused unused
+'''
+            result = subprocess.run(['bash', '-c', script], cwd=ROOT, check=True,
+                                    env=dict(os.environ, WT_ROOT=str(ROOT / 'toolbox'), TEST_ROOT=tmp),
+                                    capture_output=True, text=True)
+            for path in ('menu', 'full', 'selected'):
+                content = (base / path).read_text()
+                self.assertNotIn('wine-proton-v44', content)
+                self.assertIn('UMU:GE-Proton11-16-UMU', content)
+            self.assertFalse((base / 'download').exists())
+            summary = result.stdout.strip().split('\t')
+            starter = json.loads((ROOT / 'toolbox/data/starter-pack.json').read_text())
+            eligible = set(starter['classic_runner_ids']) - {'wine-proton-v44'}
+            self.assertEqual(int(summary[2]), len(eligible))
+            self.assertEqual(int(summary[8]), sum(r['size_bytes'] for r in catalog['runners']
+                                                  if r['id'] in eligible))
+
     def test_umu_display_name_keeps_native_install_id_and_status(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

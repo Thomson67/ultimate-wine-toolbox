@@ -10,7 +10,7 @@ Créée par **Thomsonito**.
 
 ## Nouveautés de la v0.11.10
 
-Le **Wine Runner Starter Pack** propose **wine-proton-v44** (Wine-Proton 11.0-1 avec le correctif manettes de Batocera 44) et **GE-Proton-11-16-UMU**. Utilisez **Choisir les runners à installer** pour les ajouter individuellement. UMU utilise le nom de dossier `GE-Proton11-16-UMU`.
+Le **Wine Runner Starter Pack** propose **wine-proton-v44** (Wine-Proton 11.0-1 avec le correctif manettes de Batocera 44) et **GE-Proton-11-16-UMU**. Sur Batocera 44, le système fournit déjà Wine-Proton et le Starter Pack exclut **wine-proton-v44** de l’installation complète et à la carte. UMU utilise le nom de dossier `GE-Proton11-16-UMU`.
 
 [Notes de version v0.11.10](release-notes/v0.11.10.md)
 

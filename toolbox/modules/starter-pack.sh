@@ -4,8 +4,23 @@ STARTER_DATA="$WT_ROOT/data/starter-pack.json"
 RUNNERS_DATA="$WT_ROOT/data/runners.json"
 STARTER_STAGE="$WT_HOME/staging/starter-pack"
 
+starter_system_runner() {
+    local version
+    version="$(batocera-version 2>/dev/null)" || version=""
+    if [ -z "$version" ] && [ -r /usr/share/batocera/batocera.version ]; then
+        version="$(head -n1 /usr/share/batocera/batocera.version)"
+    fi
+    if [ -z "$version" ] && declare -F batocera_version >/dev/null; then
+        version="$(batocera_version)"
+    fi
+    # Batocera 44 already ships this runner. Custom builds can start with 44cPu3v.
+    if [[ "$version" =~ ^[[:space:]]*([Bb]atocera(\.linux)?[[:space:]]+)?[vV]?44([^0-9]|$) ]]; then
+        printf '%s' wine-proton-v44
+    fi
+}
+
 starter_status_tsv() {
-    python3 - "$STARTER_DATA" "$RUNNERS_DATA" "$WT_ROOT/helpers" <<'PY'
+    python3 - "$STARTER_DATA" "$RUNNERS_DATA" "$WT_ROOT/helpers" "$(starter_system_runner)" <<'PY'
 import json, os, sys
 sys.path.insert(0, sys.argv[3])
 from runner_names import canonical
@@ -13,9 +28,12 @@ starter=json.load(open(sys.argv[1], encoding="utf-8"))
 catalog=json.load(open(sys.argv[2], encoding="utf-8"))
 byid={r["id"]:r for r in catalog["runners"]}
 install_path=catalog.get("install_path","/userdata/system/wine/custom")
+system_runner = sys.argv[4]
 
 print("META\t"+starter["version"]+"\t"+install_path)
 for rid in starter["classic_runner_ids"]:
+    if rid == system_runner:
+        continue
     r=byid[rid]
     target=os.path.join(install_path, canonical(r["name"]))
     legacy_target=os.path.join(install_path, r.get("legacy_id", r["id"]))
@@ -55,8 +73,9 @@ print("\t".join(map(str,[version,path,classic,ci,cm,umu,ui,um,download])))
 }
 
 install_classic_runner_row() {
-    local name="$1" file="$2" url="$3" sha="$4" target="$BATOCERA_CUSTOM_WINE/$name"
-    local stage archive extract candidate count
+    local name="$1" file="$2" url="$3" sha="$4"
+    local target="$BATOCERA_CUSTOM_WINE/$name" stage archive extract candidate count
+    [ "$name" = "$(starter_system_runner)" ] && return 0
     [ -d "$target" ] && return 0
 
     stage="$(mktemp -d "$STARTER_STAGE/${name}.XXXXXX")" || return 1
