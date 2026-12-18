@@ -109,8 +109,6 @@ def find_dlls(rom):
 
 
 def scan_game(home, rom, force=False):
-    if rom.is_symlink():
-        raise ValueError(f'game path is a symbolic link: {rom} -> {os.readlink(rom)}; this scanner expects the original game path')
     if not rom.exists():
         raise FileNotFoundError(f'game path no longer exists: {rom}')
     valid_rom(rom)

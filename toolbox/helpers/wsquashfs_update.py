@@ -16,7 +16,8 @@ from pathlib import Path
 
 from attached_operation import cancellation_signals, defer_cancellation
 from mergerfs_move import MoveRecoveryRequired, rename_in_branches
-from windows_games import ARCHIVES, DIRECTORIES, archive_owners, game_paths, scan
+from windows_games import ARCHIVES, DIRECTORIES, archive_owners, game_paths, scan, valid_rom_path
+from rom_links import binding, check as check_binding, linked_below, wine_tree
 
 
 def game_name(name):
@@ -47,8 +48,8 @@ def update_listing(directory, kind, preferred='', exclude=''):
                 current = current.parent
         if parent == directory or games:
             folders.extend(p for p in children if p.name.casefold() not in ignored)
-        # Count linked games when identifying categories, but never offer links as sources.
-        games = [p for p in games if not p.is_symlink()]
+        # Inventory includes offline aliases so a category is never offered as a game.
+        games = [p for p in games if not p.is_symlink() or valid_rom_path(p)]
         folders.extend(p for p in games if p.suffix.casefold() in DIRECTORIES)
         archives.extend(p for p in games if p.suffix.casefold() == '.wsquashfs')
     folders = [p for p in folders if p not in collections]
@@ -56,8 +57,11 @@ def update_listing(directory, kind, preferred='', exclude=''):
     candidates = folders if kind == 'sources' else archives
     if kind == 'bases':
         candidates += [p for p in folders if p.suffix.casefold() == '.wine'
-                       and (p / 'system.reg').is_file() and (p / 'drive_c').is_dir()]
-    candidates = [p for p in candidates if str(p) != str(exclude)]
+                       and (p / 'system.reg').is_file() and (p / 'drive_c').is_dir()
+                       and (not p.is_symlink() or wine_tree(p))]
+    if exclude:
+        excluded = Path(exclude).resolve()
+        candidates = [p for p in candidates if p.resolve() != excluded]
     reference_names = {game_name(preferred)} if kind == 'sources' else names
     reference_names.discard('')
     candidate_names = {game_name(entry.name) for entry in candidates}
@@ -135,6 +139,13 @@ def ensure_root_alias(prefix):
 def signature(path):
     st = path.stat()
     return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns]
+
+
+def load_manifest(manifest):
+    data = json.loads(manifest.read_text())
+    if data.get('prefix_binding') and not data.get('committed'):
+        check_binding(data['prefix_binding'], data['prefix'])
+    return data
 
 
 def save_json(path, data):
@@ -326,7 +337,7 @@ def reject_temporary_save_links(links, prefix, save_root, test_save=None):
 
 
 def validate_archive_save_links(manifest):
-    data = json.loads(manifest.read_text())
+    data = load_manifest(manifest)
     prefix = Path(data['prefix'])
     links = []
     for root, dirs, files in os.walk(prefix, followlinks=False):
@@ -368,7 +379,7 @@ def custom_links(data):
 
 
 def restore_legacy(prefix, manifest, restore_links=True, links_override=None):
-    data = json.loads(manifest.read_text())
+    data = load_manifest(manifest)
     links = links_override if links_override is not None else (
         custom_links(data) if restore_links == 'custom' else data.get('save_links', []))
     if restore_links:
@@ -403,7 +414,7 @@ def restore_legacy(prefix, manifest, restore_links=True, links_override=None):
 
 def stage_legacy(manifest):
     """Merge only save locations used by this test, never copy the whole root."""
-    data = json.loads(manifest.read_text())
+    data = load_manifest(manifest)
     if data.get('preserve_save_links'):
         return
     reject_temporary_save_links(data.get('save_links', []), data['prefix'],
@@ -475,7 +486,7 @@ def cleanup_runtime_bottles(root, archive_name, *, windows_root=None, folder=Non
 
 
 def cleanup_test_saves(manifest):
-    data = json.loads(manifest.read_text())
+    data = load_manifest(manifest)
     if not data.get('committed'):
         raise ValueError('test saves must be retained until the update is committed')
     if data.get('preserve_save_links'):
@@ -492,13 +503,20 @@ def cleanup_test_saves(manifest):
 
 
 def prepare(prefix, source, archive, save_root, manifest, reuse_prefix=False,
-            replace_source_save_links=False):
+            replace_source_save_links=False, windows_root=None):
+    copy_source = (linked_below(windows_root, source) if windows_root else
+                   source.resolve(strict=True) != source.absolute())
     new_archive = reuse_prefix and not archive.exists() and not archive.is_symlink()
-    if not new_archive and (archive.is_symlink() or not archive.is_file()):
+    if not new_archive and not archive.is_file():
         raise ValueError('archive must be a regular file')
-    if prefix.is_symlink() or not prefix.is_dir():
-        raise ValueError('working prefix must be a real directory')
+    if not prefix.is_dir() or (prefix.is_symlink() and (not reuse_prefix or not wine_tree(prefix))):
+        raise ValueError('working prefix must be a real directory or a validated Wine link')
+    archive_ref = binding(archive) if not new_archive else None
+    prefix_ref = binding(prefix)
+    source_ref = binding(source)
     root = prefix.resolve()
+    if archive.resolve().is_relative_to(root):
+        raise ValueError('archive destination inside the working prefix')
     if reuse_prefix and (prefix.suffix.casefold() != '.wine' or not (root / 'system.reg').is_file()
                          or not (root / 'drive_c').is_dir() or (root / 'drive_c').is_symlink()):
         raise ValueError('reusing a prefix requires a .wine directory with system.reg and drive_c')
@@ -553,6 +571,8 @@ def prepare(prefix, source, archive, save_root, manifest, reuse_prefix=False,
     existing_launch = launch_executable(root)
     data = {'archive': str(archive), 'archive_signature': None if new_archive else signature(archive),
             'reuse_prefix': reuse_prefix, 'replaced_source_save_links': replacements,
+            'archive_binding': archive_ref, 'prefix_binding': prefix_ref,
+            'copy_source': copy_source,
             'prefix': str(prefix), 'source': str(source), 'game_dir': game.relative_to(root).as_posix(), 'game_backup': str(old_game),
             'original_save': str(original_save), 'test_save': str(test_save),
             'autorun': text, 'savedir': values.get('SAVEDIR', ''),
@@ -568,18 +588,30 @@ def prepare(prefix, source, archive, save_root, manifest, reuse_prefix=False,
             targets.add(base / target.relative_to(base).parts[0])
     for target in sorted(targets):
         copy_save_backup(manifest, target)
-    data = json.loads(manifest.read_text())
+    data = load_manifest(manifest)
     if savedir is not None and savedir != Path('.'):
         location = root / savedir
         if location.is_relative_to(game) and location != game and location.is_dir() and not location.is_symlink():
             shutil.copytree(location, embedded, symlinks=True)
+    check_binding(prefix_ref, prefix)
+    check_binding(source_ref)
+    if archive_ref:
+        check_binding(archive_ref, archive)
     with defer_cancellation():
         game.rename(old_game)
         try:
             try:
-                source.rename(game)
+                if copy_source:
+                    # Build beside the final directory. Never consume a linked
+                    # update source or traverse any of its internal links.
+                    with tempfile.TemporaryDirectory(dir=game.parent, prefix='.uwt-copy-') as work:
+                        copied = Path(work) / 'game'
+                        shutil.copytree(source, copied, symlinks=True)
+                        copied.rename(game)
+                else:
+                    source.rename(game)
             except OSError as exc:
-                if exc.errno != errno.EXDEV:
+                if copy_source or exc.errno != errno.EXDEV:
                     raise
                 print('Direct rename returned EXDEV; checking mergerfs physical branches (no copy).', flush=True)
                 def record_moves(plan):
@@ -633,18 +665,18 @@ def prepare(prefix, source, archive, save_root, manifest, reuse_prefix=False,
     if embedded.exists():
         shutil.rmtree(embedded)
     prepare_live_save_rules(manifest)
-    restore_live_save_rules(manifest, json.loads(manifest.read_text()))
+    restore_live_save_rules(manifest, load_manifest(manifest))
 
 
 def recover_original_saves(manifest):
     """Restore journaled permanent paths and retain interrupted test copies."""
-    data = json.loads(manifest.read_text())
+    data = load_manifest(manifest)
     root = Path(data['prefix'])
     base = Path(data['save_root']).resolve(strict=True)
     original = Path(data['original_save'])
     test = Path(data['test_save'])
     expected = '.uwt-test-' + manifest.stem if data.get('same_rom_name') else root.stem
-    if (data.get('committed') or root.is_symlink() or not root.is_dir()
+    if (data.get('committed') or (root.is_symlink() and not data.get('prefix_binding')) or not root.is_dir()
             or original.parent.resolve() != base or original.name != Path(data['archive']).stem
             or original.is_symlink()
             or test.parent.resolve() != base or test.name != expected or test.is_symlink()
@@ -706,7 +738,7 @@ def recover_original_saves(manifest):
     restore_legacy(root, manifest, links_override=desired)
     rewrite_save_rules(root, data.get('savedir', ''), data.get('savefiles', ''))
     prepare_live_save_rules(manifest)
-    restore_live_save_rules(manifest, json.loads(manifest.read_text()))
+    restore_live_save_rules(manifest, load_manifest(manifest))
     validate_archive_save_links(manifest)
     print(f'Original save destinations restored. Interrupted test copy retained at {test}', flush=True)
 
@@ -715,7 +747,7 @@ def prepare_live_save_rules(manifest):
     # Use permanent targets for native save rules during a linked-prefix test.
     from v41_savedir import check_tree, seed
 
-    data = json.loads(manifest.read_text())
+    data = load_manifest(manifest)
     if data.get('committed') or not data.get('savedir'):
         return
     root = Path(data['prefix']).resolve()
@@ -818,7 +850,7 @@ def suspend_live_save_rules(manifest, data):
 
 def detach_generated_native_saves(manifest):
     """Restore portable native paths while retaining all original save links."""
-    data = json.loads(manifest.read_text())
+    data = load_manifest(manifest)
     if not data.get('preserve_save_links'):
         return
     root = Path(data['prefix']).resolve()
@@ -872,7 +904,7 @@ def restore_live_save_rules(manifest, data):
 
 def existing_save_locations(manifest):
     """Read-only locations; a shared-root link requires choosing a child folder."""
-    data = json.loads(manifest.read_text())
+    data = load_manifest(manifest)
     base = Path(data['save_root']).resolve()
     excluded = {base / (Path(data['prefix']).stem + '.validated')}
     if not data.get('preserve_save_links'):
@@ -936,7 +968,7 @@ def prepare_unmanaged_retest(manifest, data, prepared):
 def prepare_retest(manifest, prepared=None):
     """Rebind a prepared prefix to test saves before another game launch."""
     from wsquashfs_builder import safe_save_dir
-    data = json.loads(manifest.read_text())
+    data = load_manifest(manifest)
     root = Path(data['prefix']).resolve()
     base = Path(data['save_root']).resolve()
     if data.get('preserve_save_links'):
@@ -1016,7 +1048,7 @@ def prepare_retest(manifest, prepared=None):
 
 
 def finish_game(manifest):
-    data = json.loads(manifest.read_text())
+    data = load_manifest(manifest)
     if data.get('game_backup_removed'):
         return
     root = Path(data['prefix']).resolve()
@@ -1140,7 +1172,7 @@ def backup_tree_signature(path):
 
 
 def copy_save_backup(manifest, target):
-    data = json.loads(manifest.read_text())
+    data = load_manifest(manifest)
     base = Path(data['save_root']).resolve()
     if (not data.get('preserve_save_links') or data.get('committed')
             or target.parent != base or target.is_symlink()):
@@ -1211,7 +1243,7 @@ def save_backup_records(data):
 
 
 def manage_save_backups(manifest, remove=False, keep=False):
-    data = json.loads(manifest.read_text())
+    data = load_manifest(manifest)
     if keep:
         if not data.get('committed'):
             raise ValueError('Save backups must be retained until the update is committed')
@@ -1229,7 +1261,7 @@ def manage_save_backups(manifest, remove=False, keep=False):
 
 
 def commit(manifest, staged, prepared_save=None, keep_archive_backup=True):
-    data = json.loads(manifest.read_text())
+    data = load_manifest(manifest)
     archive = Path(data['archive'])
     new_archive = data.get('reuse_prefix') and data.get('archive_signature') is None
     if new_archive:
@@ -1237,9 +1269,20 @@ def commit(manifest, staged, prepared_save=None, keep_archive_backup=True):
             raise ValueError('new archive destination appeared since preparation; creation refused')
     archive_missing = not archive.exists() and not archive.is_symlink()
     create_archive = new_archive or archive_missing
+    logical = archive
+    ref = data.get('archive_binding')
+    if ref and archive_missing and ref['parent'] != signature(logical.parent)[:2]:
+        raise ValueError('original archive folder changed since preparation')
+    if ref and (ref['link'] or not archive_missing):
+        try:
+            physical = check_binding(ref, logical)
+            if ref['link']:
+                archive = physical
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise ValueError('original archive changed since preparation; replacement refused') from exc
     if not create_archive and (archive.is_symlink() or signature(archive) != data['archive_signature']):
         raise ValueError('original archive changed since preparation; replacement refused')
-    if staged.is_symlink() or not staged.is_file() or staged.parent.resolve() != archive.parent.resolve() or staged == archive:
+    if staged.is_symlink() or not staged.is_file() or staged.parent.resolve() != archive.parent.resolve() or staged.resolve() == archive.resolve():
         raise ValueError('validated replacement must be a distinct adjacent file')
     backup = None
     if archive_missing and not new_archive:
@@ -1295,6 +1338,10 @@ def commit(manifest, staged, prepared_save=None, keep_archive_backup=True):
                     save_backups.append(dict(path=str(backup_path), target=str(target),
                         target_identity=[active.st_dev, active.st_ino],
                         signature=backup_tree_signature(backup_path)))
+            if not create_archive and ref:
+                check_binding(ref, logical)
+                if signature(archive) != data['archive_signature']:
+                    raise ValueError('original archive changed during publication')
             if create_archive:
                 os.link(staged, archive)  # Atomic no-clobber publication of a new archive.
             else:
@@ -1306,6 +1353,9 @@ def commit(manifest, staged, prepared_save=None, keep_archive_backup=True):
                 if backup_path is not None:
                     backup_path.rename(target)
             raise
+        if data.get('prefix_binding'):
+            data['cleanup_source'] = json.dumps(data['prefix_binding'])
+            data['cleanup_output'] = json.dumps(binding(logical))
         data.update(committed=True, archive_backup=str(backup or ''), save_backup=str(save_backup or ''),
                     save_backups=save_backups)
         save_json(manifest, data)
@@ -1326,6 +1376,7 @@ def main():
     a = sp.add_parser('prepare')
     for name in ('prefix', 'source', 'archive', 'save_root', 'manifest'):
         a.add_argument(name, type=Path)
+    a.add_argument('--windows-root', type=Path)
     a.add_argument('--reuse-prefix', action='store_true')
     a.add_argument('--replace-source-save-links', action='store_true')
     a = sp.add_parser('source-save-links')
@@ -1370,7 +1421,7 @@ def main():
         elif a.action == 'listing':
             for path, matched in update_listing(a.directory, a.kind, a.preferred, a.exclude): print(f'{path}\t{int(matched)}')
         elif a.action == 'prepare': prepare(a.prefix, a.source, a.archive, a.save_root, a.manifest,
-                                          a.reuse_prefix, a.replace_source_save_links)
+                                          a.reuse_prefix, a.replace_source_save_links, a.windows_root)
         elif a.action == 'source-save-links':
             for link in source_save_links(a.prefix, a.source, a.save_root):
                 print(link['path'] + '\n  ' + link['original'] + '\n  -> ' + link['target'])
@@ -1386,7 +1437,7 @@ def main():
                 print(path)
         elif a.action == 'restore-native-saves':
             prepare_live_save_rules(a.manifest)
-            restore_live_save_rules(a.manifest, json.loads(a.manifest.read_text()))
+            restore_live_save_rules(a.manifest, load_manifest(a.manifest))
         elif a.action == 'detach-native-saves': detach_generated_native_saves(a.manifest)
         elif a.action == 'recover-original-saves': recover_original_saves(a.manifest)
         elif a.action == 'cleanup-test': cleanup_test_saves(a.manifest)
@@ -1401,10 +1452,10 @@ def main():
                 sys.stdout.write(str(path) + '\0')
         elif a.action == 'exe': print(launch_executable(a.prefix))
         elif a.action == 'root-link':
-            data = json.loads(a.manifest.read_text())
+            data = load_manifest(a.manifest)
             print(any(Path(link['target']) == Path(data['save_root']).resolve() for link in data.get('save_links', [])))
         elif a.action == 'backup-shared-save':
-            data = json.loads(a.manifest.read_text())
+            data = load_manifest(a.manifest)
             base = Path(data['save_root']).resolve()
             source = a.source.resolve(strict=True)
             if (source.parent != base or a.source.is_symlink() or not source.is_dir()
@@ -1418,14 +1469,14 @@ def main():
                 save_json(a.manifest, data)
             copy_save_backup(a.manifest, source)
         elif a.action == 'copy-test':
-            data = json.loads(a.manifest.read_text())
+            data = load_manifest(a.manifest)
             for child in Path(data['test_save']).iterdir():
                 if child.name in ('.legacy-shared', '.legacy-publish'): continue
                 target = a.destination / child.name
                 if child.is_dir(): shutil.copytree(child, target, symlinks=False, dirs_exist_ok=True)
                 else: shutil.copy2(child, target)
         elif a.action == 'restore-save-rules':
-            data = json.loads(a.manifest.read_text())
+            data = load_manifest(a.manifest)
             if data.get('preserve_save_links'):
                 restore_live_save_rules(a.manifest, data)
                 return
@@ -1445,17 +1496,17 @@ def main():
             rewrite_save_rules(Path(data['prefix']), data.get('savedir', ''), data.get('savefiles', ''))
         elif a.action == 'finish-game': finish_game(a.manifest)
         elif a.action == 'restore-custom':
-            data = json.loads(a.manifest.read_text()); restore_legacy(Path(data['prefix']), a.manifest, 'custom')
+            data = load_manifest(a.manifest); restore_legacy(Path(data['prefix']), a.manifest, 'custom')
         elif a.action == 'restore-scripts':
-            data = json.loads(a.manifest.read_text()); restore_legacy(Path(data['prefix']), a.manifest, False)
+            data = load_manifest(a.manifest); restore_legacy(Path(data['prefix']), a.manifest, False)
         elif a.action == 'restore-legacy':
-            data = json.loads(a.manifest.read_text()); restore_legacy(Path(data['prefix']), a.manifest)
+            data = load_manifest(a.manifest); restore_legacy(Path(data['prefix']), a.manifest)
         elif a.action == 'stage-legacy': stage_legacy(a.manifest)
         elif a.action == 'validate-save-links': validate_archive_save_links(a.manifest)
         elif a.action == 'legacy-summary':
-            data = json.loads(a.manifest.read_text())
+            data = load_manifest(a.manifest)
             print('\n'.join(link['path'] + ' -> ' + link['target'] for link in data.get('save_links', [])))
-        elif a.action == 'value': print(json.loads(a.manifest.read_text()).get(a.key, ''))
+        elif a.action == 'value': print(load_manifest(a.manifest).get(a.key, ''))
     except (OSError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(1)

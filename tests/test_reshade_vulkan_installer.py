@@ -57,7 +57,11 @@ class VulkanInstallerTests(unittest.TestCase):
                         self.assertEqual(value.replace('autorun.cmd, ', ''), current.get(key))
                     elif key == 'wsq_update_no_base':
                         self.assertEqual(value.replace('autorun.cmd', 'drive_c'), current.get(key))
-                    elif key in {'wsq_source_prompt', 'wsq_no_source_games'}:
+                    elif key in {'wsq_source_prompt', 'wsq_update_source_prompt', 'wsq_update_source_list_prompt'}:
+                        # The historical menu only moved data. Linked sources now use a copy.
+                        self.assertIn('copi' if path.endswith('fr.sh') else 'cop', current[key])
+                        self.assertEqual(value.count('%s'), current[key].count('%s'))
+                    elif key == 'wsq_no_source_games':
                         # The historical picker only searched the Windows root.
                         recursive = value.replace('directement dans', 'sous').replace('directly inside', 'under')
                         self.assertEqual(recursive.replace('sous :', 'sous').replace('under:', 'under'),

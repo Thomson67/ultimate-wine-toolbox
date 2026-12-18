@@ -160,7 +160,7 @@ def main():
             raise ValueError('Select a .wine, .pc or .wsquashfs game')
         rom = args.rom.absolute()
         launcher = Path('/usr/bin/batocera-wine')
-        bottle = rom if rom.suffix.casefold() == '.wine' else bottle_for(
+        bottle = rom.resolve(strict=True) if rom.suffix.casefold() == '.wine' else bottle_for(
             rom, args.runner, launcher, Path('/userdata/system/wine-bottles/windows'))
         if bottle.is_symlink() or bottle.parent.is_symlink():
             raise ValueError('The persistent bottle must not be a symbolic link')
@@ -168,7 +168,7 @@ def main():
             # Mounts are isolated from EmulationStation and cleaned up by the
             # kernel even if this helper is killed. The upper bottle persists.
             enter_private_namespace()
-        ident = hashlib.sha256(os.fsencode(str(rom))).hexdigest()[:24]
+        ident = hashlib.sha256(os.fsencode(str(rom.resolve(strict=True)))).hexdigest()[:24]
         lockdir = args.home / 'state/component-locks'
         lockdir.mkdir(parents=True, exist_ok=True)
         with (lockdir / (ident + '.lock')).open('a') as lock:
@@ -178,7 +178,9 @@ def main():
                 raise ValueError('Another component operation is already using this game')
             ensure_idle(rom, bottle)
             if rom.suffix.casefold() == '.wine':
-                return invoke(rom, args.mode, args.arguments, rom, launcher, args.settings_rom_name)
+                if rom.resolve(strict=True) != bottle:
+                    raise ValueError('Wine prefix changed')
+                return invoke(bottle, args.mode, args.arguments, rom, launcher, args.settings_rom_name)
             bottle_id = hashlib.sha256(os.fsencode(str(bottle))).hexdigest()[:24]
             with mounted_prefix(rom, bottle, args.home / 'runtime/component-mounts' / bottle_id) as prefix:
                 return invoke(prefix, args.mode, args.arguments, rom, launcher)

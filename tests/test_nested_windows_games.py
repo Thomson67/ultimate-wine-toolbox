@@ -6,7 +6,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 
 TOOLBOX = Path(__file__).resolve().parents[1] / 'toolbox'
 sys.path.insert(0, str(TOOLBOX / 'helpers'))
@@ -36,6 +35,7 @@ class NestedGames(unittest.TestCase):
             path.write_bytes(b'original')
         (self.group / 'loop').symlink_to(self.root)
         (self.group / 'alias.wsquashfs').symlink_to(self.archive)
+        self.archives.add(self.group / 'alias.wsquashfs')
         (self.group / 'Linked.wsquashfs').symlink_to(self.home / 'missing-target')
         for folder in ('.uwt-work', 'Content.pc', 'Prefix.WINE'):
             subdir = self.group / folder / 'data'
@@ -193,15 +193,16 @@ maintenance_unsquash_game "$TEST" wine
         rows = update.update_listing(self.root, 'sources', self.archive.name, self.archive)
         self.assertEqual(rows[:2], [(str(p / 'Game'), True) for p in (self.group, self.root)])
 
-    def test_integrity_and_editing_skip_all_links_without_inspecting_targets(self):
+    def test_integrity_and_editing_include_valid_links_only(self):
         target = self.home / 'Outside.wsquashfs'
         target.write_bytes(b'original')
         link = self.group / 'Linked game.wsquashfs'
         link.symlink_to(target)
-        with patch.object(os, 'readlink', side_effect=AssertionError('unexpected link lookup')), \
-                patch.object(Path, 'is_mount', side_effect=AssertionError('unexpected mount lookup')):
-            self.assertNotIn(link, games.sorted_games(self.root))
-            self.assertIn(link, games.game_paths(self.root, inventory=True))
+        self.archives.add(link)
+        self.assertIn(link, games.sorted_games(self.root))
+        broken = self.group / 'Linked.wsquashfs'
+        self.assertNotIn(broken, games.sorted_games(self.root))
+        self.assertIn(broken, games.game_paths(self.root, inventory=True))
         self.shell(r'''
 checklist_select() {
     shift 2
@@ -212,8 +213,8 @@ wsq_integrity_check || :
 ''')
         labels = (self.home / 'integrity-list').read_text().splitlines()
         self.assertCountEqual(labels, [str(p.relative_to(self.root)) for p in self.archives])
-        self.assertNotIn(str(link), dict(update.update_listing(self.root, 'archives')))
-        self.assertNotIn(link, winetricks.prefixes(self.root))
+        self.assertIn(str(link), dict(update.update_listing(self.root, 'archives')))
+        self.assertIn(link, winetricks.prefixes(self.root))
         with self.assertRaises(ValueError):
             games.delete_game(self.root, link)
         self.assertEqual(target.read_bytes(), b'original')

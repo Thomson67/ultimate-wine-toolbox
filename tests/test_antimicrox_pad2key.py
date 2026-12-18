@@ -120,12 +120,12 @@ class Pad2KeyTests(unittest.TestCase):
             disk = Path(folder)/'second disk'
             rom.parent.rename(disk)
             rom.parent.symlink_to(disk)
-            (disk/'ignored.wsquashfs').symlink_to(rom)
+            (disk/'Alias.wsquashfs').symlink_to(rom)
             result = subprocess.check_output(
                 ['bash', '-c', 'source "$1"; WINDOWS_ROMS="$2"; mangohud_list_games',
                  'bash', str(ROOT/'toolbox/modules/graphics.sh'), str(rom.parent)],
                 text=True)
-            self.assertEqual(result.splitlines(), [str(rom)])
+            self.assertCountEqual(result.splitlines(), [str(rom), str(rom.parent/'Alias.wsquashfs')])
             profile = convert(keys, home, userdata=userdata)
             store.assign(str(rom), str(profile))
             self.assertEqual(store.cfg.read_text(), f'{rom}\t{profile}\n')

@@ -30,6 +30,7 @@ class WindowsGameFormatTests(unittest.TestCase):
         (self.roms / 'Not a directory.wine').touch()
         (self.roms / 'Not a file.wsquashfs').mkdir()
         (self.roms / 'Linked.pc').symlink_to(self.games[1], target_is_directory=True)
+        self.games.append(self.roms / 'Linked.pc')
         (self.roms / 'Unsafe\tName.pc').mkdir()
 
     def response(self, values):

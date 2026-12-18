@@ -4,13 +4,13 @@ BUT
 Remplacer les fichiers du jeu par une nouvelle version en conservant son lancement, ses réglages et ses sauvegardes. Le workflow concerne les archives contenant un préfixe Wine ; les archives .pc sans préfixe ne sont pas prises en charge.
 
 1. PRÉPARER LA NOUVELLE VERSION
-Dans Gestion des WSquashFS, choisir Mettre à jour un WSquashFS. Sélectionner l’archive puis le dossier contenant directement les nouveaux fichiers du jeu. Le dossier source sera déplacé dans le préfixe de travail : il ne restera pas à son emplacement initial. Prévoir de la place pour l’extraction et la recompression.
+Dans Gestion des WSquashFS, choisir Mettre à jour un WSquashFS. Sélectionner l’archive puis le dossier contenant directement les nouveaux fichiers du jeu. Un dossier source ordinaire est déplacé dans le préfixe de travail. Une source liée est copiée et reste à son emplacement initial. Prévoir de la place pour l’extraction et la recompression.
 
 La liste inclut les archives des sous-dossiers de /userdata/roms/windows. Le chemin affiché permet de distinguer deux jeux de même nom. Le préfixe de travail et l’archive mise à jour restent dans le dossier du jeu. Si plusieurs sources correspondent au même titre, le menu propose d’abord celle du dossier sélectionné.
 
 Batocera peut partager certains réglages Wine et certaines sauvegardes entre deux archives portant le même nom. Dans ce cas, la Toolbox vous avertit avant la mise à jour et conserve la bouteille Wine. Utilisez des noms distincts pour séparer les deux jeux.
 
-Le contrôle d’intégrité, l’extraction et la mise à jour utilisent la même liste d’archives .wsquashfs. La recherche ignore les liens symboliques dans les sous-dossiers comme à la racine de la bibliothèque.
+Le contrôle d’intégrité, l’extraction et la mise à jour utilisent la même liste d’archives .wsquashfs. Les liens valides sont affichés sous leur nom Batocera. Pour une archive liée, la mise à jour remplace le fichier réel et conserve le lien. Tous les jeux qui utilisent ce fichier verront cette mise à jour.
 
 2. TESTER LE JEU
 Le premier essai reprend l’exécutable et les arguments de l’archive. Vérifier le démarrage, les manettes, le chargement de la progression et une nouvelle sauvegarde. Au retour, Vérifier / modifier le choix de l’exécutable du jeu permet de corriger le lancement. Les anciens start.bat sont conservés. L’ancien dossier du jeu reste en .bak jusqu’à validation du lancement.

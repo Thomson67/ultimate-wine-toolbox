@@ -187,7 +187,8 @@ def pe_arch(data):
 def valid_rom(rom):
     if rom.suffix.casefold() not in ('.wine', '.pc', '.wsquashfs'):
         raise ValueError('supported game formats: .wine, .pc, .wsquashfs')
-    if not rom.exists() or rom.is_symlink() or any(c in str(rom) for c in '\n\r\t'):
+    from windows_games import valid_rom_path
+    if not valid_rom_path(rom):
         raise ValueError('game path is missing or unsupported')
 
 
@@ -380,14 +381,20 @@ def runner_for(rom, runner=''):
 
 
 def locations(rom, runner='', bottles=Path('/userdata/system/wine-bottles/windows'), legacy=False):
+    # Only the ROM entry can be a link. Keep the logical name for profiles
+    # and runner selection, and journal physical files for later restoration.
+    directory = rom
+    if rom.suffix.casefold() in ('.wine', '.pc') and rom.is_symlink():
+        valid_rom(rom)
+        directory = rom.resolve(strict=True)
     if rom.suffix.casefold() == '.wine':
-        return rom, rom
+        return directory, directory
     runner = runner_for(rom, runner)
     prefix = bottles / rom.name if legacy else bottles / runner / (rom.name + '.wine')
     if rom.suffix.casefold() == '.pc':
         if not (prefix / 'user.reg').is_file():
             raise ValueError('launch this .pc game once with this runner before enabling ReShade')
-        return rom, prefix
+        return directory, prefix
     return prefix, prefix
 
 

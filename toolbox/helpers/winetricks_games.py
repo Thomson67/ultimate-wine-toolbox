@@ -3,18 +3,13 @@
 import argparse
 from pathlib import Path
 
-from windows_games import game_paths
+from windows_games import game_paths, valid_rom_path
+from rom_links import wine_tree
 
 
 def valid_prefix(path):
-    return (not path.is_symlink() and path.is_dir()
-            and path.suffix.casefold() == '.wine'
-            and not path.name.startswith('.')
-            and not any(c in str(path) for c in '\n\r\t')
-            and (path / 'system.reg').is_file()
-            and not (path / 'drive_c').is_symlink()
-            and not (path / 'drive_c/windows').is_symlink()
-            and (path / 'drive_c/windows').is_dir())
+    return (path.suffix.casefold() == '.wine' and valid_rom_path(path)
+            and wine_tree(path))
 
 
 def prefixes(directory):
@@ -25,7 +20,7 @@ def prefixes(directory):
 
 
 def valid_game(path):
-    if path.is_symlink() or path.name.startswith('.') or any(c in str(path) for c in '\n\r\t'):
+    if not valid_rom_path(path):
         return False
     kind = path.suffix.casefold()
     return (valid_prefix(path) if kind == '.wine' else

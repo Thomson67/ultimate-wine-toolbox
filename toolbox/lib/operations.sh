@@ -1,5 +1,9 @@
 #!/bin/bash
 
+rom_link() {
+    python3 "$WT_ROOT/helpers/rom_links.py" "$@"
+}
+
 wt_operation_run() {
     local owner="${UWT_SESSION_OWNER:-${UWT_OPERATION_OWNER:-}}"
     [ -n "$owner" ] || read -r owner _ < /proc/self/stat

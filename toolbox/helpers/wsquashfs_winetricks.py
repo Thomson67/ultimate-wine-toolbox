@@ -99,7 +99,10 @@ def legacy_dxvk_source(path, prefix, runner_root=None):
 
 
 def prepare(prefix, detach=True, runner_root=None):
-    if prefix.is_symlink() or not prefix.is_dir() or prefix.suffix.casefold() != '.wine':
+    logical = os.environ.get('UWT_COMPONENT_ROM_NAME', '')
+    if (prefix.is_symlink() or not prefix.is_dir()
+            or (prefix.suffix.casefold() != '.wine' and not (
+                logical.casefold().endswith('.wine') and (prefix / 'system.reg').is_file()))):
         raise ValueError('Expected the working .wine prefix')
     root = prefix.resolve()
     drive = prefix / 'drive_c'

@@ -695,11 +695,22 @@ maintenance_logged_progress() {
 }
 
 maintenance_squash_wine() {
-    local source="$1" dest="$2" validation="${3:-quick}" log="${4:-}" tmp
-    local operation_log="${4:-${WT_SESSION_LOG:-/dev/null}}"
-    [ -d "$source" ] && [ ! -L "$source" ] || return 1
-    [ -n "$dest" ] && [ ! -L "$dest" ] || return 1
-
+    local anchor="$1" dest="$2" validation="${3:-quick}" log="${4:-}" tmp source record
+    local output="$2" destination_record="" operation_log="${4:-${WT_SESSION_LOG:-/dev/null}}"
+    WT_SQUASH_SOURCE=""
+    WT_SQUASH_OUTPUT=""
+    [ -d "$anchor" ] && [ -n "$dest" ] || return 1
+    record="$(rom_link pin "$anchor")" || return 1
+    source="$(rom_link wine "$anchor" "$record")" || return 1
+    if [ -L "$dest" ] || { [ "$dest" = "${WSQ_ARCHIVE_TARGET:-}" ] && [ -n "${WSQ_ARCHIVE_BINDING:-}" ]; }; then
+        [ "$dest" = "${WSQ_ARCHIVE_TARGET:-}" ] && [ -n "${WSQ_ARCHIVE_BINDING:-}" ] || return 1
+        destination_record="$WSQ_ARCHIVE_BINDING"
+        dest="$(rom_link check "$output" "$destination_record")" || return 1
+    fi
+    # Never create the archive inside the prefix to be compressed or removed.
+    local parent
+    parent="$(readlink -f -- "$(dirname -- "$dest")")" || return 1
+    [[ "$parent/" != "$source/"* ]] || return 1
     tmp="$dest.tmp-$$"
     [ ! -e "$tmp" ] && [ ! -L "$tmp" ] || return 1
 
@@ -711,7 +722,7 @@ maintenance_squash_wine() {
 
     if ! maintenance_logged_progress \
         "$(i18n squash_progress_title)" \
-        "$(i18n squash_progress_body "${source#"$WINDOWS_ROMS_DIR"/}")" "$operation_log" Compression \
+        "$(i18n squash_progress_body "${anchor#"$WINDOWS_ROMS_DIR"/}")" "$operation_log" Compression \
         mksquashfs "$source" "$tmp" -noappend -comp zstd -percentage; then
         rm -f -- "$tmp" 2>/dev/null || true
         return 1
@@ -729,6 +740,11 @@ maintenance_squash_wine() {
         return 1
     fi
 
+    if ! rom_link check "$anchor" "$record" >/dev/null ||
+        { [ -n "$destination_record" ] && ! rom_link check "$output" "$destination_record" >/dev/null; }; then
+        rm -f -- "$tmp"
+        return 1
+    fi
     if ! maintenance_logged_progress "$(i18n squash_progress_title)" \
         "$(i18n squash_finalizing_body "${dest#"$WINDOWS_ROMS_DIR"/}")" "$operation_log" Publication \
         python3 "$WT_ROOT/helpers/archive_publish.py" "$tmp" "$dest"; then
@@ -736,6 +752,8 @@ maintenance_squash_wine() {
         return 1
     fi
 
+    WT_SQUASH_SOURCE="$record"
+    WT_SQUASH_OUTPUT="$(rom_link pin "$output")" || return 1
     return 0
 }
 
@@ -756,12 +774,48 @@ maintenance_offer_source_deletion() {
     local label="${source#"$WINDOWS_ROMS_DIR"/}"
     [ -e "$source" ] || [ -L "$source" ] || return 0
 
-    yesno_default_no "$(i18n squash_delete_source_title)" \
-        "$(i18n squash_delete_source_confirm "$label")" || return 0
+    local record="${WT_SQUASH_SOURCE:-}" archive="${WT_SQUASH_OUTPUT:-}" real choice action=local
+    local -a cleanup=(maintenance_delete_wine_dir_symlink_safe "$source")
+    local helper="$WT_ROOT/helpers/rom_links.py"
+    if [ -n "$record" ]; then
+        real="$(rom_link check "$source" "$record")" || {
+            msgbox "$(i18n squash_delete_source_title)" "$(i18n rom_link_changed)"
+            return 1
+        }
+    fi
+    if [ -L "$source" ]; then
+        # A resumed session without the original identity must never guess a target.
+        [ -n "$record" ] && [ -n "$archive" ] || return 0
+        choice="$(menu_select "$(i18n squash_delete_source_title)" \
+            "$(i18n rom_link_prompt "$source" "$real")" \
+            keep "$(i18n rom_link_keep)" unlink "$(i18n rom_link_unlink)" \
+            both "$(i18n rom_link_both)")" || return 0
+        case "$choice" in
+            unlink) action=unlink ;;
+            both)
+                yesno_default_no "$(i18n squash_delete_source_title)" \
+                    "$(i18n rom_link_confirm "$real" "$source")" || return 0
+                action=both ;;
+            *) return 0 ;;
+        esac
+        cleanup=(python3 "$helper" "$action" "$source" "$record" --root "$WINDOWS_ROMS_DIR" --archive "$archive")
+    else
+        if [ -n "$record" ] && rom_link linked "$source" --root "$WINDOWS_ROMS_DIR"; then
+            label+=$'\n'"$real"
+            cleanup=(python3 "$helper" local "$source" "$record" --root "$WINDOWS_ROMS_DIR")
+        fi
+        yesno_default_no "$(i18n squash_delete_source_title)" \
+            "$(i18n squash_delete_source_confirm "$label")" || return 0
+    fi
+    if { [ -n "$record" ] && ! rom_link check "$source" "$record" >/dev/null; } ||
+       { [ -n "$archive" ] && ! rom_link check - "$archive" >/dev/null; }; then
+        msgbox "$(i18n squash_delete_source_title)" "$(i18n rom_link_changed)"
+        return 1
+    fi
 
     if maintenance_logged_progress "$(i18n squash_delete_source_title)" \
         "$(i18n squash_delete_source_progress "$label")" "$log" SourceCleanup \
-        maintenance_delete_wine_dir_symlink_safe "$source"; then
+        "${cleanup[@]}"; then
         if [ "$announce" != 0 ]; then
             msgbox "$(i18n squash_delete_source_title)" "$(i18n squash_delete_source_done "$label")"
         fi
@@ -834,7 +888,7 @@ PY
 
 maintenance_unsquash_game() {
     local source="$1" out_ext="$2" dest work tmp rc=0
-    [ -f "$source" ] && [ ! -L "$source" ] || return 1
+    [ -f "$source" ] || return 1
     case "$out_ext" in wine|pc) ;; *) return 1 ;; esac
 
     dest="${source%.*}.$out_ext"
@@ -1017,7 +1071,8 @@ PYTHON
 maintenance_delete_windows_games() {
     local -a items=()
     local rows="" path selected id idx=1 count=0 selected_paths="" selected_names=""
-    local failures=0 deleted=0
+    local failures=0 deleted=0 record real mode
+    local -a bindings=() actions=()
 
     while IFS= read -r path; do
         [ -n "$path" ] || continue
@@ -1039,8 +1094,20 @@ maintenance_delete_windows_games() {
         [ -n "$id" ] || continue
         path="$(sed -n "${id}p" <<< "$rows")"
         [ -n "$path" ] || continue
+        record="$(rom_link pin "$path")" || return 1
+        real="$(rom_link check "$path" "$record")" || return 1
+        bindings+=("$record")
+        if [ -L "$path" ]; then
+            actions+=(unlink)
+            selected_names+="• ${path#"$WINDOWS_ROMS_DIR"/} — $(i18n rom_link_unlink)"$'\n'
+        else
+            actions+=(local)
+            selected_names+="• ${path#"$WINDOWS_ROMS_DIR"/}"$'\n'
+            if rom_link linked "$path" --root "$WINDOWS_ROMS_DIR"; then
+                selected_names+="  $real"$'\n'
+            fi
+        fi
         selected_paths+="$path"$'\n'
-        selected_names+="• ${path#"$WINDOWS_ROMS_DIR"/}"$'\n'
     done <<< "$selected"
 
     [ -n "$selected_paths" ] || return
@@ -1048,9 +1115,13 @@ maintenance_delete_windows_games() {
     yesno_default_no "$(i18n games_delete_confirm_title)" \
         "$(i18n games_delete_confirm "$selected_names")" || return
 
+    idx=0
     while IFS= read -r path; do
         [ -n "$path" ] || continue
-        if maintenance_delete_game_path_symlink_safe "$path"; then
+        mode="${actions[idx]}"
+        record="${bindings[idx]}"
+        idx=$((idx+1))
+        if rom_link "$mode" "$path" "$record" --root "$WINDOWS_ROMS_DIR"; then
             deleted=$((deleted+1))
         else
             failures=$((failures+1))

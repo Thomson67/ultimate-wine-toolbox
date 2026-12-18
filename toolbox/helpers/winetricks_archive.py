@@ -19,6 +19,7 @@ from archive_storage import prepare as prepare_archive_storage
 from attached_operation import cancellation_signals, defer_cancellation
 from winetricks_target import ensure_idle
 from winetricks_games import valid_prefix
+from rom_links import binding, check as check_binding
 from wsquashfs_integrity import check
 
 
@@ -40,7 +41,8 @@ class ArchiveEdit:
     def locked(self):
         directory = self.home / 'state/component-locks'
         directory.mkdir(parents=True, exist_ok=True)
-        with (directory / (self.key + '.lock')).open('a') as lock:
+        physical_key = hashlib.sha256(os.fsencode(str(self.archive.resolve()))).hexdigest()[:24]
+        with (directory / (physical_key + '.lock')).open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             yield
 
@@ -62,11 +64,13 @@ class ArchiveEdit:
         return data
 
     def original_unchanged(self, data):
-        if self.archive.is_symlink() or identity(self.archive) != data['original']:
+        if data.get('binding'):
+            check_binding(data['binding'], self.archive)
+        if (self.archive.is_symlink() and not data.get('binding')) or identity(self.archive) != data['original']:
             raise ValueError('The original archive has changed; the working prefix is retained')
 
     def prepare(self):
-        if self.archive.is_symlink() or not self.archive.is_file() or self.archive.suffix.casefold() != '.wsquashfs':
+        if not self.archive.is_file() or self.archive.suffix.casefold() != '.wsquashfs':
             raise ValueError('Select a regular .wsquashfs archive')
         if self.state.exists():
             data = self.load()
@@ -75,14 +79,15 @@ class ArchiveEdit:
                 return self.prepare()
             self.original_unchanged(data)
             if data['phase'] != 'extracting':
-                if not valid_prefix(self.prefix):
+                if self.prefix.is_symlink() or not valid_prefix(self.prefix):
                     raise ValueError('The retained working prefix is incomplete')
                 print(f'components_archive_resumed={self.prefix}', flush=True)
                 return
         else:
             if self.workspace.exists() or self.workspace.is_symlink():
                 raise ValueError('An unowned component workspace already exists; it will not be overwritten')
-            data = dict(archive=str(self.archive), prefix=str(self.prefix), original=identity(self.archive), phase='extracting')
+            data = dict(archive=str(self.archive), prefix=str(self.prefix), original=identity(self.archive),
+                        binding=binding(self.archive), phase='extracting')
             self.save(data)
         ensure_idle(self.archive, self.archive)
         self.workspace.mkdir(exist_ok=True)
@@ -92,7 +97,7 @@ class ArchiveEdit:
             resource.setrlimit(resource.RLIMIT_NOFILE, (target, hard))
         print(f'components_archive_extract={self.archive}\nworking_prefix={self.prefix}', flush=True)
         subprocess.run(['unsquashfs', '-no-xattrs', '-f', '-d', str(self.prefix), str(self.archive)], check=True)
-        if not valid_prefix(self.prefix):
+        if self.prefix.is_symlink() or not valid_prefix(self.prefix):
             raise ValueError('The extracted archive does not contain a valid Wine prefix')
         self.original_unchanged(data)
         data['phase'] = 'ready'
@@ -101,17 +106,18 @@ class ArchiveEdit:
     def build(self, log):
         data = self.load()
         self.original_unchanged(data)
-        if data['phase'] == 'extracting' or not valid_prefix(self.prefix):
+        if data['phase'] == 'extracting' or self.prefix.is_symlink() or not valid_prefix(self.prefix):
             raise ValueError('Complete extraction before rebuilding the archive')
         ensure_idle(self.archive, self.archive)
         ensure_idle(self.prefix, self.prefix)
+        destination = self.archive.resolve(strict=True)
         if data.get('output'):
             output = Path(data['output'])
-            if (output.parent != self.archive.parent or not output.name.startswith('.uwt-components-' + self.key + '-')
+            if (output.parent.resolve() != destination.parent or not output.name.startswith('.uwt-components-' + self.key + '-')
                     or output.suffix != '.tmp' or output.is_symlink()):
                 raise ValueError('Invalid retained archive output path')
         else:
-            output = self.archive.parent / ('.uwt-components-' + self.key + '-' + uuid.uuid4().hex + '.tmp')
+            output = destination.parent / ('.uwt-components-' + self.key + '-' + uuid.uuid4().hex + '.tmp')
         prepare_archive_storage(self.prefix, output, replace_existing=bool(data.get('output')))
         data.update(phase='building', output=str(output))
         self.save(data)
@@ -132,8 +138,9 @@ class ArchiveEdit:
         # cannot perform this rename atomically. The checked output is kept.
         print(f'components_phase=publication time={datetime.now().isoformat(timespec="seconds")}', flush=True)
         with defer_cancellation():
-            os.replace(output, self.archive)
-            data.update(phase='committed', published=identity(self.archive))
+            self.original_unchanged(data)
+            os.replace(output, destination)
+            data.update(phase='committed', published=identity(destination), binding=binding(self.archive))
             self.save(data)
         print(f'components_archive_replaced={self.archive}', flush=True)
         print(f'components_phase=cleanup time={datetime.now().isoformat(timespec="seconds")}', flush=True)
@@ -144,6 +151,8 @@ class ArchiveEdit:
         data = self.load()
         if data['phase'] != 'committed' or identity(self.archive) != data.get('published'):
             raise ValueError('Only a committed, unchanged archive workspace can be cleaned')
+        if data.get('binding'):
+            check_binding(data['binding'], self.archive)
         if self.workspace.exists():
             shutil.rmtree(self.workspace)
         self.state.unlink()

@@ -3,7 +3,7 @@
 wsq_dotnet_command() {
     local action="$1"
     shift
-    if [ "${WSQ_COMPONENT_MODE:-}" = standalone ]; then
+    if [ "${WSQ_COMPONENT_MODE:-}" = standalone ] || [ -L "$prefix" ]; then
         python3 "$WT_ROOT/helpers/winetricks_target.py" --home "$WT_HOME" \
             --runner "$runner" --settings-rom-name "${WSQ_COMPONENT_SETTINGS_ROM:-}" "$prefix" dotnet "$action" "$@"
     else

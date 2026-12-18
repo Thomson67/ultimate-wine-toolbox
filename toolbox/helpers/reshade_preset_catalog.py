@@ -29,7 +29,8 @@ def association(home, identity):
     candidates = [cfg, index, m.read_json(Path(home) / 'reshade/workspaces' / identity / 'pending.json')]
     candidates.extend(m.read_json(j) for j in (Path(home) / 'reshade/installations' / identity).glob('*.json'))
     rom = next((Path(v['rom']) for v in candidates if v.get('rom') and m.key(v['rom']) == identity), None)
-    present = bool(rom and rom.exists() and not rom.is_symlink())
+    from windows_games import valid_rom_path
+    present = bool(rom and valid_rom_path(rom))
     status = 'unknown' if not rom else 'missing' if not present else 'uninstalled' if not cfg else 'present'
     return {'id': identity, 'rom': str(rom) if rom else '', 'name': rom.name if rom else identity,
             'status': status, 'installed': bool(cfg), 'present': present,

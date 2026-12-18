@@ -524,6 +524,7 @@ menu_select title body one label
                 self.assertEqual(options[options.index('--cancel-label')+1],expected)
 
     def test_update_source_back_returns_to_archive_list_before_any_preparation(self):
+        (self.home / 'Game.wsquashfs').touch()
         self.shell(r'''
 unsquashfs() { :; }; mksquashfs() { :; }
 wsq_pending_guard() { return 0; }

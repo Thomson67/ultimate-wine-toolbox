@@ -239,7 +239,7 @@ wsq_update_select_source() {
     local -a folders=() items=()
     local -A WT_MENU_GAME_LABELS=()
     while IFS=$'\t' read -r path matched; do
-        [ -d "$path" ] && [ ! -L "$path" ] || continue
+        [ -d "$path" ] || continue
         wsq_source_folder_visible "${path##*/}" || continue
         base="${path#"$WSQ_WINDOWS_DIR"/}"
         folders+=("$path")
@@ -340,10 +340,10 @@ wsq_update_new() {
         [ "$choice" -ge 1 ] && [ "$choice" -lt "$idx" ] || return
         base="$(sed -n "${choice}p" <<< "$rows")"
         reuse_prefix=0; prepare_args=()
-        if [ -d "$base" ] && [ ! -L "$base" ]; then
+        if [ -d "$base" ]; then
             reuse_prefix=1
             prefix="$base"
-            if ! archive="$(wsq_adjacent_archive "$base")" || [ -L "$archive" ]; then
+            if ! archive="$(wsq_adjacent_archive "$base")" || { [ -L "$archive" ] && [ ! -f "$archive" ]; }; then
                 msgbox "$(i18n wsq_update_title)" "$(i18n wsq_archive_conflict_invalid "${base%.*}.wsquashfs")"
                 continue
             fi
@@ -354,6 +354,20 @@ wsq_update_new() {
         else
             archive="$base"
         fi
+        local selection pin linked_archive="" base_record
+        base_record="$(rom_link pin "$base")" || return 1
+        if [ -L "$archive" ]; then
+            linked_archive="$(rom_link pin "$archive")" || return 1
+        fi
+        for selection in "$base" "$archive"; do
+            [ -L "$selection" ] || continue
+            if [ "$selection" = "$base" ]; then pin="$base_record"; else pin="$linked_archive"; fi
+            local actual
+            actual="$(rom_link check "$selection" "$pin")" || return 1
+            yesno_default_no "$(i18n wsq_update_title)" \
+                "$(i18n rom_link_edit "$selection" "$actual")" || return 1
+            [ "$base" != "$archive" ] || break
+        done
         if python3 "$WT_ROOT/helpers/windows_games.py" "$WSQ_WINDOWS_DIR" shared --archive "$archive"; then
             yesno_default_no "$(i18n wsq_update_title)" \
                 "$(i18n wsq_update_shared_name "${archive#"$WSQ_WINDOWS_DIR"/}")" || continue
@@ -366,19 +380,30 @@ wsq_update_new() {
                     msgbox "$(i18n wsq_update_title)" "$(i18n wsq_update_prefix_required)"; return
                 }
             fi
+            local confirm=wsq_update_confirm reuse_confirm=wsq_update_reuse_confirm source_record
+            source_record="$(rom_link pin "$source")" || return 1
+            if rom_link linked "$source" --root "$WSQ_WINDOWS_DIR"; then
+                confirm=rom_link_update
+                reuse_confirm=rom_link_reuse
+            else
+                [ "$?" = 1 ] || return 1
+            fi
             game_name="$(basename "$archive")"; game_name="${game_name%.*}"
             stamp="$(date '+%Y%m%d-%H%M%S')-$$"
             if [ "$reuse_prefix" -eq 1 ]; then
                 yesno_default_no "$(i18n wsq_update_title)" \
-                    "$(i18n wsq_update_reuse_confirm "$(wsq_display_path "$prefix")" "$(wsq_display_path "$source")" "$(wsq_display_path "$archive")")" || continue
+                    "$(i18n "$reuse_confirm" "$(wsq_display_path "$prefix")" "$(wsq_display_path "$source")" "$(wsq_display_path "$archive")")" || continue
             else
                 prefix="$(wsq_update_prefix_target "$archive" "$source")" || continue
                 yesno_default_no "$(i18n wsq_update_title)" \
-                    "$(i18n wsq_update_confirm "$(wsq_display_path "$archive")" "$(wsq_display_path "$source")" "$(wsq_display_path "$prefix")")" || continue
+                    "$(i18n "$confirm" "$(wsq_display_path "$archive")" "$(wsq_display_path "$source")" "$(wsq_display_path "$prefix")")" || continue
             fi
             break 2
         done
     done
+    rom_link check "$base" "$base_record" >/dev/null || return 1
+    rom_link check "$source" "$source_record" >/dev/null || return 1
+    prepare_args+=(--windows-root "$WSQ_WINDOWS_DIR")
     # Validate manually browsed folders before removing an existing working prefix.
     if ! python3 "$WT_ROOT/helpers/windows_games.py" "$source" source; then
         msgbox "$(i18n wsq_update_title)" "$(i18n wsq_source_contains_games "$source")"
@@ -420,6 +445,13 @@ wsq_update_new() {
         yesno "$(i18n wsq_update_title)" \
             "$(i18n wsq_update_restore_source_links "$(wsq_display_path "$source_links")")" || return
         prepare_args+=(--replace-source-save-links)
+    fi
+    rom_link check "$base" "$base_record" >/dev/null || return 1
+    rom_link check "$source" "$source_record" >/dev/null || return 1
+    if [ -n "$linked_archive" ]; then
+        rom_link check "$archive" "$linked_archive" >/dev/null || return 1
+    elif [ -L "$archive" ]; then
+        return 1
     fi
     if ! wsq_update_run "$(i18n wsq_update_title)" "$(i18n wsq_update_copy_safety)" "$log" \
         python3 "$WSQ_UPDATE_HELPER" prepare "$prefix" "$source" "$archive" "$WSQ_SAVE_ROOT" "$metadata" "${prepare_args[@]}"; then
@@ -777,6 +809,11 @@ wsq_resume_update() {
     fi
     [ "$final_mode" != replace ] || commit_args+=(--replace)
     staged="$archive.update-tmp-$$"
+    if [ -L "$archive" ]; then
+        local physical
+        physical="$(readlink -f -- "$archive")" && [ -f "$physical" ] || return 1
+        staged="$physical.update-tmp-$$"
+    fi
     if ! wsq_update_squash "$metadata" "$prefix" "$staged" "$log" "$preserve_links"; then
         msgbox "$(i18n wsq_update_title)" "$(i18n wsq_update_failed "$prefix" "$log" "$(wsq_update_log_detail "$log")")"
         return 1
@@ -808,6 +845,9 @@ wsq_resume_update() {
         return
     }
     wsq_update_manage_save_backups "$metadata" "$log" || return 1
+    local WT_SQUASH_SOURCE WT_SQUASH_OUTPUT
+    WT_SQUASH_SOURCE="$(python3 "$WSQ_UPDATE_HELPER" value "$metadata" cleanup_source)" || return 1
+    WT_SQUASH_OUTPUT="$(python3 "$WSQ_UPDATE_HELPER" value "$metadata" cleanup_output)" || return 1
     maintenance_offer_source_deletion "$prefix" "$log" 0 || return 1
     rm -f -- "$snapshot" "$WSQ_STATE_FILE" "$metadata" "$WSQ_STATE_DIR/wsq-launch-result"
     local completed_prefix="$prefix"

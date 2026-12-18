@@ -62,7 +62,9 @@ with mounted_prefix(archive, upper, runtime) as prefix:
     publish(staged, prefix, game)
     assert (game / 'game.exe').read_text() == 'game must stay'
     assert not list(prefix.glob('.uwt-dotnet-commit-*'))
-with mounted_prefix(archive, upper, runtime) as prefix:
+alias = base / 'linked game.wsquashfs'
+alias.symlink_to(archive)
+with mounted_prefix(alias, upper, runtime) as prefix:
     assert (prefix / 'system.reg').read_text() == 'new registry'
     assert (prefix / 'drive_c/windows/new.dll').read_text() == 'new component'
     assert (prefix / 'drive_c/game/game.exe').read_text() == 'game must stay'

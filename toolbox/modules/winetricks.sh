@@ -3,6 +3,7 @@
 winetricks_game_menu() {
     local prefix runner choice selected idx path archive_mode original_archive archive_log
     local WSQ_COMPONENT_MODE=standalone
+    local linked_game real pin
     local WSQ_COMPONENT_SETTINGS_ROM=''
     local -a games=() items=() picker_flags=() archive_options=()
     while true; do
@@ -41,6 +42,14 @@ winetricks_game_menu() {
         fi
         runner="$(python3 "$WT_ROOT/helpers/winetricks_games.py" runner "$prefix" --conf "$WSQ_CONF")" || continue
         archive_mode=0
+        linked_game=""
+        if [ -L "$prefix" ]; then
+            linked_game="$prefix"
+            pin="$(rom_link pin "$prefix")" && real="$(rom_link check "$prefix" "$pin")" || continue
+            if [[ "${prefix,,}" = *.wine ]]; then
+                yesno_default_no "$(i18n winetricks_tools_title)" "$(i18n rom_link_edit "$prefix" "$real")" || continue
+            fi
+        fi
         WSQ_COMPONENT_SETTINGS_ROM=''
         archive_options=()
         if [[ "${prefix,,}" = *.wsquashfs ]]; then
@@ -51,6 +60,10 @@ winetricks_game_menu() {
                 bottle) ;;
                 archive)
                     original_archive="$prefix"
+                    if [ -n "$linked_game" ]; then
+                        yesno_default_no "$(i18n winetricks_tools_title)" "$(i18n rom_link_edit "$linked_game" "$real")" || continue
+                        rom_link check "$linked_game" "$pin" >/dev/null || continue
+                    fi
                     mkdir -p "$WT_LOG_DIR" || return 1
                     archive_log="$(mktemp "$WT_LOG_DIR/components-archive-XXXXXX.log")" || return 1
                     wsq_integrity_rotate_logs "$archive_log" 'components-archive-*.log' || true
@@ -72,6 +85,10 @@ winetricks_game_menu() {
                 components "$(i18n wsq_winetricks_title)" dotnet "$(i18n dotnet_title)" \
                 "${archive_options[@]}" \
                 runner "$(i18n wsq_runner_title)" back "$(i18n back)")" || break
+            if [ -n "$linked_game" ] && ! rom_link check "$linked_game" "$pin" >/dev/null; then
+                msgbox "$(i18n winetricks_tools_title)" "$(i18n rom_link_changed)"
+                break
+            fi
             case "$choice" in
                 components)
                     if wsq_install_extra_winetricks standalone; then

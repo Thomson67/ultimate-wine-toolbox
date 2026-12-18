@@ -996,9 +996,10 @@ wsq_update_select_source
 """
         result = subprocess.run(['bash', '-c', setup], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), str(roms / 'Plain Game'))
+        self.assertEqual(result.stdout.strip(), str(roms / 'alias'))
+        self.assertIn('Plain Game', result.stderr)
         self.assertIn('browse', result.stderr)
-        for hidden in ('.hidden', 'images', 'media', 'videos', 'alias'):
+        for hidden in ('.hidden', 'images', 'media', 'videos'):
             self.assertNotIn(hidden, result.stderr)
         prefix = roms / 'A prefix.wine'
         (prefix / 'drive_c/Named Game').mkdir(parents=True)

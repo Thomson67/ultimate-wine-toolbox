@@ -43,7 +43,6 @@ wsq_select_source_game() {
 
     while IFS=$'\t' read -r path matched; do
         [ -d "$path" ] || continue
-        [ -L "$path" ] && continue
         wsq_source_folder_visible "${path##*/}" || continue
 
         items+=("$idx" "${path#"$WSQ_WINDOWS_DIR"/}")
@@ -271,12 +270,21 @@ wsq_clean_name() {
 
 wsq_prepare_prefix() {
     local source="$1" template="$2" game_name="$3" target="$4"
-    local tmp parent
+    local tmp parent copy=0 source_record physical physical_parent
+    source_record="$(rom_link pin "$source")" || return 1
+    physical="$(rom_link check "$source" "$source_record")" || return 1
+    if rom_link linked "$source" --root "$WSQ_WINDOWS_DIR"; then
+        copy=1
+    else
+        [ "$?" = 1 ] || return 1
+    fi
     parent="$(dirname "$target")"
+    physical_parent="$(readlink -f -- "$parent")" || return 1
+    [[ "$physical_parent/" != "$physical/"* ]] || return 1
     tmp="$parent/.uwt-prefix-$$"
 
-    [ ! -e "$target" ] || return 2
-    rm -rf -- "$tmp"
+    [ ! -e "$target" ] && [ ! -L "$target" ] || return 2
+    [ ! -e "$tmp" ] && [ ! -L "$tmp" ] || return 2
 
     # A Toolbox terminal can inherit a lower file limit than an SSH shell.
     # Keep the raised limit local to extraction and bound parallel open files.
@@ -290,40 +298,57 @@ wsq_prepare_prefix() {
         return 3
     fi
 
-    [ -d "$tmp/drive_c" ] || {
+    [ -d "$tmp/drive_c" ] && [ ! -L "$tmp/drive_c" ] &&
+        [ ! -L "$tmp/drive_c/users" ] && [ ! -L "$tmp/drive_c/game" ] || {
         rm -rf -- "$tmp"
         return 4
     }
 
-    if ! mv -- "$tmp" "$target"; then
+    if ! rom_link check "$source" "$source_record" >/dev/null; then
+        rm -rf -- "$tmp"
+        return 6
+    fi
+    if [ "$copy" = 1 ]; then
+        # A linked source can live on another disk or serve several games.
+        if ! mkdir -p -- "$tmp/drive_c/game" ||
+           ! cp -a -- "$physical/." "$tmp/drive_c/game/" ||
+           ! rom_link check "$source" "$source_record" >/dev/null; then
+            rm -rf -- "$tmp"
+            return 6
+        fi
+    fi
+
+    if ! mv -nT -- "$tmp" "$target" || [ -d "$tmp" ]; then
         rm -rf -- "$tmp"
         return 5
     fi
 
     mkdir -p "$target/drive_c/game" "$target/drive_c/users/steamuser"
 
-    local item base
-    shopt -s dotglob nullglob
-    for item in "$source"/*; do
-        base="$(basename "$item")"
-        [ "$item" = "$target" ] && continue
-        if ! mv -- "$item" "$target/drive_c/game/"; then
-            # All game items already moved came from this source directory and
-            # drive_c/game was created empty above. Roll them back using
-            # same-filesystem renames so a partial preparation does not split
-            # a very large game between two locations.
-            local rollback
-            for rollback in "$target/drive_c/game"/*; do
-                mv -- "$rollback" "$source/" 2>/dev/null || true
-            done
-            shopt -u dotglob nullglob
-            rm -rf -- "$target"
-            return 6
-        fi
-    done
-    shopt -u dotglob nullglob
+    if [ "$copy" = 0 ]; then
+        local item base
+        shopt -s dotglob nullglob
+        for item in "$source"/*; do
+            base="$(basename "$item")"
+            [ "$item" = "$target" ] && continue
+            if ! mv -- "$item" "$target/drive_c/game/"; then
+                # All game items already moved came from this source directory and
+                # drive_c/game was created empty above. Roll them back using
+                # same-filesystem renames so a partial preparation does not split
+                # a very large game between two locations.
+                local rollback
+                for rollback in "$target/drive_c/game"/*; do
+                    mv -- "$rollback" "$source/" 2>/dev/null || true
+                done
+                shopt -u dotglob nullglob
+                rm -rf -- "$target"
+                return 6
+            fi
+        done
+        shopt -u dotglob nullglob
 
-    rmdir "$source" 2>/dev/null || true
+        rmdir "$source" 2>/dev/null || true
+    fi
 
     if [ -e "$target/drive_c/users/root" ] || [ -L "$target/drive_c/users/root" ]; then
         if [ -L "$target/drive_c/users/root" ]; then
@@ -393,7 +418,7 @@ wsq_write_autorun() {
     exe_name="$(basename "$exe_rel")"
     [ "$exe_dir" = "." ] && exe_dir=""
 
-    tmp="$prefix/autorun.cmd.uwt-tmp"
+    tmp="$(mktemp "$prefix/.uwt-autorun.XXXXXXXX")" || return 1
     {
         [ -n "$savedir" ] && printf 'SAVEDIR=%s/\n' "${savedir%/}"
         [ -n "$savefiles" ] && printf 'SAVEFILES=%s\n' "$savefiles"
@@ -404,7 +429,7 @@ wsq_write_autorun() {
     if [ -f "$prefix/autorun.cmd" ]; then
         python3 "$WT_ROOT/helpers/autorun_env.py" copy "$prefix/autorun.cmd" "$tmp" || { rm -f -- "$tmp"; return 1; }
     fi
-    mv -f -- "$tmp" "$prefix/autorun.cmd"
+    mv -fT -- "$tmp" "$prefix/autorun.cmd"
 }
 
 wsq_runner_root() {
@@ -529,8 +554,10 @@ wsq_finalize_runner_config() {
 wsq_save_state() {
     local prefix="$1" game_name="$2" snapshot="$3" exe_rel="$4" runner="$5"
     mkdir -p "$WSQ_STATE_DIR"
-    python3 - "$WSQ_STATE_FILE" "$prefix" "$game_name" "$snapshot" "$exe_rel" "$runner" <<'PY'
-import json, sys
+    python3 - "$WSQ_STATE_FILE" "$prefix" "$game_name" "$snapshot" "$exe_rel" "$runner" "$WT_ROOT/helpers" <<'PY'
+import json, os, sys
+sys.path.insert(0, sys.argv[7])
+from rom_links import binding, check
 path, prefix, game, snapshot, exe, runner = sys.argv[1:7]
 data = {}
 try:
@@ -540,6 +567,10 @@ try:
         data = old
 except (OSError, ValueError):
     pass
+if data.get("rom_binding"):
+    check(json.loads(data["rom_binding"]), prefix)
+elif os.path.realpath(prefix) != os.path.abspath(prefix):
+    data["rom_binding"] = json.dumps(binding(prefix))
 data.update({
         "mode": data.get("mode", "create"),
         "phase": data.get("phase", "testing"),
@@ -601,7 +632,7 @@ wsq_request_game_launch() {
 
 wsq_create_new() {
     wsq_pending_guard || return
-    local source template raw_name game_name target exe_rel runner snapshot rom_name prepare_log
+    local source template raw_name game_name target exe_rel runner snapshot rom_name prepare_log pin real
     command -v unsquashfs >/dev/null 2>&1 || {
         msgbox "$(i18n wsq_create_title)" "$(i18n squash_tools_missing)"
         return
@@ -610,7 +641,7 @@ wsq_create_new() {
     local WT_MENU_CANCEL_LABEL="$(i18n back)"
     while true; do
         source="$(wsq_select_source_game)" || return
-        [ -d "$source" ] && [ ! -L "$source" ] || {
+        [ -d "$source" ] || {
             msgbox "$(i18n wsq_create_title)" "$(i18n wsq_source_invalid "$source")"
             return
         }
@@ -621,8 +652,17 @@ wsq_create_new() {
             return
         fi
 
+        pin="$(rom_link pin "$source")" || return 1
         if [[ "${source,,}" == *.wine ]]; then
             target="$source"
+            if [ -L "$source" ]; then
+                real="$(rom_link wine "$source" "$pin")" || {
+                    msgbox "$(i18n wsq_create_title)" "$(i18n wsq_wine_invalid "$source")"
+                    return 1
+                }
+                yesno_default_no "$(i18n wsq_create_title)" "$(i18n rom_link_edit "$source" "$real")" || continue
+                rom_link check "$source" "$pin" >/dev/null || return 1
+            fi
             raw_name="$(basename "$source")"
             raw_name="${raw_name%.*}"
             game_name="$(wsq_clean_name "$raw_name")"
@@ -638,7 +678,12 @@ wsq_create_new() {
                 return
             fi
 
-            local prepared=0
+            local prepared=0 source_prompt=wsq_move_confirm
+            if rom_link linked "$source" --root "$WSQ_WINDOWS_DIR"; then
+                source_prompt=rom_link_copy
+            else
+                [ "$?" = 1 ] || return 1
+            fi
             while true; do
                 wsq_select_template || break
                 template="$WSQ_SELECTED_TEMPLATE"
@@ -654,8 +699,9 @@ wsq_create_new() {
                 }
 
                 yesno_default_no "$(i18n wsq_create_title)" \
-                    "$(i18n wsq_move_confirm "$source" "$template" "$target")" || continue
+                    "$(i18n "$source_prompt" "$source" "$template" "$target")" || continue
 
+                rom_link check "$source" "$pin" >/dev/null || return 1
                 prepare_log="${WT_SESSION_LOG:-$WSQ_STATE_DIR/wsquashfs-prepare.log}"
                 mkdir -p "$(dirname "$prepare_log")" || return
                 printf '\n[%s] Prefix preparation started\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$prepare_log" || return
@@ -663,6 +709,7 @@ wsq_create_new() {
                     msgbox "$(i18n wsq_create_title)" "$(i18n wsq_prepare_failed "$target" "$prepare_log" "$(wsq_update_log_detail "$prepare_log")")"
                     return
                 fi
+                pin="$(rom_link pin "$target")" || return 1
                 prepared=1
                 break
             done
@@ -675,7 +722,8 @@ wsq_create_new() {
             break 2
         done
     done
-    wsq_write_autorun "$target" "$exe_rel"
+    rom_link check "$target" "$pin" >/dev/null || return 1
+    wsq_write_autorun "$target" "$exe_rel" || return 1
 
     rom_name="$(basename "$target")"
     wsq_set_runner_config "$rom_name" "$runner" || {
@@ -1291,6 +1339,7 @@ wsq_prepare_existing_archive() {
     archive="$(wsq_adjacent_archive "$archive")" || return 4
 
     WSQ_LAST_ARCHIVE_BACKUP=""
+    WSQ_ARCHIVE_BINDING=""
     WSQ_ARCHIVE_TARGET="$archive"
     WSQ_ARCHIVE_ACTION=created
 
@@ -1310,10 +1359,16 @@ wsq_prepare_existing_archive() {
         fi
         return 0
     fi
-    [ -f "$archive" ] && [ ! -L "$archive" ] || return 4
+    [ -f "$archive" ] || return 4
+    local actual="$archive" display="$archive"
+    if [ -L "$archive" ]; then
+        WSQ_ARCHIVE_BINDING="$(rom_link pin "$archive")" || return 4
+        actual="$(rom_link check "$archive" "$WSQ_ARCHIVE_BINDING")" || return 4
+        display+=$'\n'"→ $actual"
+    fi
 
     choice="$(menu_select "$(i18n wsq_archive_conflict_title)" \
-        "$(i18n wsq_archive_conflict_body "$archive")" \
+        "$(i18n wsq_archive_conflict_body "$display")" \
         "1" "$(i18n wsq_archive_conflict_backup)" \
         "2" "$(i18n wsq_archive_conflict_replace)" \
         "3" "$(i18n squash_create_renamed)" \
@@ -1328,7 +1383,13 @@ wsq_prepare_existing_archive() {
                 stamp="$(date '+%Y%m%d-%H%M%S')"
                 backup="${archive%.*}.backup-${stamp}.${archive##*.}"
             done
-            mv -- "$archive" "$backup" || return 5
+            if [ -n "$WSQ_ARCHIVE_BINDING" ]; then
+                rom_link check "$archive" "$WSQ_ARCHIVE_BINDING" >/dev/null || return 4
+                backup="$actual.backup-$stamp"
+                ln -- "$actual" "$backup" || return 5
+            else
+                mv -- "$archive" "$backup" || return 5
+            fi
             WSQ_ARCHIVE_ACTION=backup
             WSQ_LAST_ARCHIVE_BACKUP="$backup"
             wt_log "WSquashFS: existing archive backed up: $archive -> $backup"
@@ -1345,6 +1406,7 @@ wsq_prepare_existing_archive() {
         3)
             maintenance_choose_renamed_wsquashfs "$archive" || return 10
             WSQ_ARCHIVE_TARGET="$MAINTENANCE_SELECTED_ARCHIVE"
+            WSQ_ARCHIVE_BINDING=""
             WSQ_ARCHIVE_ACTION=rename
             return 0
             ;;
@@ -1589,7 +1651,7 @@ wsq_install_extra_winetricks() {
     log="${WT_SESSION_LOG:-$WSQ_STATE_DIR/wsquashfs-winetricks.log}"
     wt_log "WSquashFS: Winetricks prefix=$prefix runner=$runner components=$pretty"
     local -a installer=(python3 "$WT_ROOT/helpers/wsquashfs_winetricks.py" "$prefix")
-    if [ "$context" = standalone ]; then
+    if [ "$context" = standalone ] || [ -L "$prefix" ]; then
         installer=(python3 "$WT_ROOT/helpers/winetricks_target.py" --home "$WT_HOME" \
             --runner "$runner" --settings-rom-name "${WSQ_COMPONENT_SETTINGS_ROM:-}" "$prefix" tricks)
     fi
@@ -1720,7 +1782,7 @@ wsq_resume_build() {
         if [ -s "$committed_metadata" ] &&
            [ "$(python3 "$WSQ_UPDATE_HELPER" value "$committed_metadata" committed)" = True ]; then
             committed_archive="$(python3 "$WSQ_UPDATE_HELPER" value "$committed_metadata" archive)"
-            if [ -f "$committed_archive" ] && [ ! -L "$committed_archive" ]; then cleanup_only=1; fi
+            if [ -f "$committed_archive" ]; then cleanup_only=1; fi
         fi
     fi
     { [ -d "$prefix" ] || [ "$cleanup_only" -eq 1 ]; } && [ -s "$snapshot" ] || {
@@ -1728,6 +1790,13 @@ wsq_resume_build() {
         return
     }
 
+    local prefix_binding
+    prefix_binding="$(wsq_state_value rom_binding)" || return 1
+    if [ "$cleanup_only" -eq 0 ] && [ -n "$prefix_binding" ] &&
+       ! rom_link check "$prefix" "$prefix_binding" >/dev/null; then
+        msgbox "$(i18n wsq_resume_title)" "$(i18n rom_link_changed)"
+        return 1
+    fi
     if [ "$(wsq_state_value mode)" = update ]; then
         wsq_restore_linked_save_rules || return 1
         local review_update_launch=0
@@ -1872,6 +1941,10 @@ wsq_resume_build() {
         fi
 
         dxvk_archive_bundle="$(wsq_confirm_archive_dxvk_bundle "$dxvk_test_bundle" "$archive")"
+        if [ -n "$prefix_binding" ] && ! rom_link check "$prefix" "$prefix_binding" >/dev/null; then
+            msgbox "$(i18n wsq_create_title)" "$(i18n rom_link_changed)"
+            return 1
+        fi
         if maintenance_squash_wine "$prefix" "$archive" ask-quick; then
             wsq_finalize_runner_config "$archive" "$runner" "$prefix" || {
                 msgbox "$(i18n wsq_create_title)" "$(i18n wsq_runner_finalize_failed "$archive")"

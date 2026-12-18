@@ -220,6 +220,18 @@ class ReShadeTests(unittest.TestCase):
         (self.profile / 'ReShade.ini').write_text('[GENERAL]\nPerformanceMode=0\n[INPUT]\nKeyOverlay=36,0,0,0\n')
         (self.profile / 'ReShadePreset.ini').write_text('Techniques=\n')
 
+    def test_linked_game_installs_and_restores_under_logical_profile(self):
+        target = self.base / 'external prefix'
+        self.rom.rename(target)
+        self.rom.symlink_to(target)
+        r.event(self.home, self.rom, 'gameStart')
+        self.assertEqual((self.game / 'dxgi.dll').read_bytes(), self.runtime.read_bytes())
+        self.assertTrue(self.config.is_file())
+        r.set_enabled(self.home, self.rom, False)
+        self.assertTrue(self.rom.is_symlink())
+        self.assertFalse((self.game / 'dxgi.dll').exists())
+        self.assertEqual((target / 'autorun.cmd').read_text(), self.original)
+
     def test_restore_files_links_and_env_without_modifying_runner(self):
         shared = self.base / 'runner-dxgi.dll'
         shared.write_bytes(b'original DXVK')

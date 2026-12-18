@@ -21,13 +21,13 @@ class StandaloneWinetricksTests(unittest.TestCase):
         (self.prefix / 'system.reg').write_text('registry')
         (self.prefix / 'autorun.cmd').write_text('DIR=drive_c/game')
 
-    def test_list_includes_game_formats_and_ignores_invalid_prefixes_and_aliases(self):
+    def test_list_includes_valid_aliases_and_ignores_invalid_prefixes(self):
         (self.root / 'Game.wsquashfs').write_bytes(b'archive')
         (self.root / 'Alias.wine').symlink_to(self.prefix)
         (self.root / 'Incomplete.wine').mkdir()
         (self.root / '.hidden.wine').symlink_to(self.prefix)
         pc = self.root / 'Another.pc'; pc.mkdir()
-        self.assertEqual(games.prefixes(self.root), [pc, self.prefix, self.root / 'Game.wsquashfs'])
+        self.assertEqual(games.prefixes(self.root), [self.root / 'Alias.wine', pc, self.prefix, self.root / 'Game.wsquashfs'])
         self.assertEqual(games.prefixes(self.root / 'missing'), [])
         windows = self.prefix / 'drive_c/windows'
         windows.rmdir()

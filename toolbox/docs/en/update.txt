@@ -4,13 +4,13 @@ PURPOSE
 Replace the game files with a newer version while retaining launch settings and saves. This workflow supports archives containing a Wine prefix; .pc archives without a prefix are not supported.
 
 1. PREPARE THE NEW VERSION
-In WSquashFS Management, choose Update a WSquashFS. Select the archive and the folder containing the new game files directly. The source folder is moved into the working prefix and will no longer remain at its original location. Allow space for extraction and recompression.
+In WSquashFS Management, choose Update a WSquashFS. Select the archive and the folder containing the new game files directly. The Toolbox moves ordinary source folders into the working prefix and copies linked sources, leaving the original in place. Allow space for extraction and recompression.
 
 The list includes archives in subfolders of /userdata/roms/windows. The displayed paths distinguish games with the same filename. The working prefix and updated archive stay in the game’s folder. When several sources match a title equally well, the one in the selected folder comes first.
 
 Batocera may share Wine settings and saves between archives with identical filenames. In this case the Toolbox warns you before updating and keeps the Wine bottle. Use distinct filenames to keep these games separate.
 
-Integrity checks, extraction and updates use the same list of .wsquashfs archives. The search skips symbolic links both inside subfolders and at the top level of the library.
+Integrity checks, extraction and updates use the same list of .wsquashfs archives. Valid links appear under their Batocera names. Updating a linked archive replaces the target file and preserves the link. All games using that file will see the update.
 
 2. TEST THE GAME
 The first test keeps the archive’s executable and arguments. Check launch, controllers, loading progress and saving again. On return, Review / change the game executable lets you correct the launch command. Original start.bat files are preserved. The old game folder remains in .bak until launch is validated.

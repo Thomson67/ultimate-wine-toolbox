@@ -1,5 +1,6 @@
-"""Discover Windows ROMs without entering games, staging areas or linked folders."""
+"""Keep Batocera ROM paths logical, even on linked drives and categories."""
 import argparse
+import errno
 import os
 from pathlib import Path
 import shutil
@@ -20,41 +21,82 @@ def category(name):
     return visible(name) and lower not in SKIP_DIRS and not lower.endswith(DIRECTORIES + ARCHIVES)
 
 
-def scan(root, *, inventory=False, errors=None):
-    """Yield each library folder, its ordinary subfolders and its game paths.
+def valid_rom_path(path):
+    """Match the type of the *logical* name. Never accept FIFOs or dangling links."""
+    path = Path(path)
+    if not visible(path.name) or any(ord(c) < 32 or ord(c) == 127 for c in str(path)):
+        return False
+    try:
+        mode = path.stat().st_mode
+        if stat.S_ISDIR(mode) and path.is_symlink():
+            target = path.resolve(strict=True)
+            if not target.name or path.parent.resolve(strict=True).is_relative_to(target):
+                return False
+    except (OSError, RuntimeError):
+        return False
+    suffix = path.suffix.casefold()
+    return ((suffix in DIRECTORIES and stat.S_ISDIR(mode))
+            or (suffix in ARCHIVES and stat.S_ISREG(mode)))
 
-    The root itself can be a symlink. Keep its original spelling for hooks.
-    Inventory records linked game names without inspecting their targets.
-    This protects associated bottles even when a link is broken.
+
+def scan(root, *, inventory=False, errors=None):
+    """Walk categories, pruning cycles by inode *per path*, not per library.
+
+    Distinct aliases can have different ES options and Pad2Key profiles.
+    Inventory also protects bottles for unavailable ROM links. If a category
+    is offline, flag an incomplete scan so no orphan cleanup can run.
     """
     root = Path(root)
-    pending = [root]
+    pending = [(root, frozenset())]
     while pending:
-        folder = pending.pop()
+        folder, ancestors = pending.pop()
         children, games = [], []
         try:
+            st = folder.stat()
+            key = st.st_dev, st.st_ino
+            if key in ancestors:
+                continue
+            ancestors = ancestors | {key}
             with os.scandir(folder) as entries:
                 for entry in entries:
                     name = entry.name
                     if not visible(name):
                         continue
                     lower = name.casefold()
-                    if entry.is_symlink():
-                        if inventory and lower.endswith(ROM_SUFFIXES):
-                            games.append(folder / name)
-                    elif entry.is_dir(follow_symlinks=False):
+                    path = folder / name
+                    try:
+                        if inventory and lower.endswith(ROM_SUFFIXES) and entry.is_symlink():
+                            games.append(path)
+                            continue
                         if lower.endswith(DIRECTORIES):
-                            games.append(folder / name)
+                            if entry.is_dir() and (not entry.is_symlink() or valid_rom_path(path)):
+                                games.append(path)
+                        elif lower.endswith(ARCHIVES) or lower.endswith('.exe'):
+                            if (not lower.endswith('.exe') or (inventory and folder == root)) and entry.is_file():
+                                games.append(path)
                         elif category(name):
-                            children.append(folder / name)
-                    elif lower.endswith(ARCHIVES) or (inventory and folder == root and lower.endswith('.exe')):
-                        if entry.is_file(follow_symlinks=False):
-                            games.append(folder / name)
+                            if entry.is_symlink():
+                                # Do not re-enter a game through a category alias,
+                                # scan a parent of the library, or walk the system root.
+                                dest = path.resolve(strict=True)
+                                st = dest.stat()
+                                if ((st.st_dev, st.st_ino) in ancestors
+                                        or not stat.S_ISDIR(st.st_mode) or not category(dest.name)
+                                        or folder.resolve().is_relative_to(dest)
+                                        or root.resolve().is_relative_to(dest)
+                                        or (dest / 'system.reg').is_file() and (dest / 'drive_c').is_dir()):
+                                    continue
+                            elif not entry.is_dir(follow_symlinks=False):
+                                continue
+                            children.append(path)
+                    except (OSError, RuntimeError) as exc:
+                        if errors is not None and not isinstance(exc, RuntimeError) and exc.errno != errno.ELOOP:
+                            errors.append(exc)
         except OSError as exc:
             if errors is not None:
                 errors.append(exc)
         yield folder, children, games
-        pending.extend(children)
+        pending.extend((child, ancestors) for child in children)
 
 
 def game_paths(root, **options):
@@ -120,7 +162,7 @@ if __name__ == '__main__':
     parser.add_argument('--archive', type=Path)
     args = parser.parse_args()
     if args.kind == 'source':
-        raise SystemExit(1 if args.root.is_symlink() or is_collection(args.root) else 0)
+        raise SystemExit(1 if not args.root.is_dir() or is_collection(args.root) else 0)
     if args.kind == 'shared':
         if not args.archive:
             parser.error('shared requires --archive')
